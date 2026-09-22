@@ -8,6 +8,7 @@ class Graph:
         self.connections: list[connection] = []
         self.start: Zone | None = None
         self.end: Zone | None = None
+        self.nb_drones: int = 0
 
 
     def add_zone(self, zone: Zone) -> None:
