@@ -5,7 +5,7 @@ from .zone import Zone
 class Graph:
     def __init__(self) -> None:
         self.zones: dict[str, Zone] = {}
-        self.connections: list[connection] = []
+        self.connections: list[Connection] = []
         self.start: Zone | None = None
         self.end: Zone | None = None
         self.nb_drones: int = 0
@@ -30,11 +30,11 @@ class Graph:
             if {existing.zone_a.name, existing.zone_b.name} == {
                 connection.zone_a.name,
                 connection.zone_b.name,
-            }:
-            raise ValueError(
-                "Duplicate connection between "
-                f"{connection.zone_a.name} and {connection.zone_b.name}"
-            )
+                }:
+                    raise ValueError(
+                        "Duplicate connection between "
+                        f"{connection.zone_a.name} and {connection.zone_b.name}"
+                    )
         self.connections.append(connection)
 
 

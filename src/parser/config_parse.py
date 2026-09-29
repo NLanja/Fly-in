@@ -4,14 +4,8 @@ from ..domain.connection import Connection
 from ..domain.enums import ZoneRole, ZoneType
 from ..domain.graph import Graph
 from ..domain.zone import Zone
+from .errors import ParsingError
 from .metadata import extract_metadata
-
-
-class ParsingError(Exception):
-    def __init__(self, line_number: int, message: str) -> None:
-        self.line_number = line_number
-        self.message = message
-        super().__init__(f"Line {line_number}: {message}")
 
 
 class MapParser:
