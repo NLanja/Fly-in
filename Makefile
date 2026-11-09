@@ -7,13 +7,12 @@ run:
 	uv run python main.py $(MAP)
 
 debug:
-	uv run python main.py pdb
+	uv run python -m pdb main.py $(MAP)
 
 clean:
 	find . -type d -name "__pycache__" -exec rm -rf {} +
 	find . -type d -name ".mypy_cache" -exec rm -rf {} +
 	find . -type f -name "*.pyc" -delete
-	rm -rf .venv
 
 lint:
 	uv run flake8 --exclude=".venv" .

@@ -1,60 +1,65 @@
+"""Parses and validates the drone map configuration file.
+
+This module handles the parsing of configuration data, including drone
+count, zone definitions, connections, and their metadata. It validates
+the input and builds the corresponding graph while reporting parsing
+errors with their line numbers.
+"""
+
 from pathlib import Path
 
 from graph import Graph, Connection, ZoneRole, ZoneType, Zone
 
 
 class ParsingError(Exception):
-    def __init__(self, line_number: int, message: str) -> None:
+    """Represent an error encountered while parsing the configuration file.
+
+    Attributes:
+        line_number: The line number where parsing error occured,
+            or None if the error is not associated with a specific line.
+        message: A description of the parsing error.
+    """
+
+    def __init__(self, line_number: int | None, message: str) -> None:
+        """Initilize a parsing error with its location and description.
+
+        Args:
+            line_number: The line number where the error occurred.
+            message: A description of the error.
+        """
         self.line_number = line_number
         self.message = message
         super().__init__(f"Line {line_number}: {message}")
 
 
-def extract_metadata(line: str, line_number: int) -> dict[str, str]:
-    bracket_start = line.find("[")
-
-    if bracket_start == -1:
-        return {}
-
-    stripped = line.rstrip()
-    if not stripped.endswith("]"):
-        raise ParsingError(
-            line_number, "Metadata block is missing closing ']'")
-
-    bracket_end = stripped.rfind("]")
-    content = stripped[bracket_start + 1: bracket_end].strip()
-
-    if not content:
-        return {}
-
-    metadata: dict[str, str] = {}
-
-    for token in content.split():
-        if "=" not in token:
-            raise ParsingError(
-                line_number, f"Invalid metadata token: '{token}'")
-
-        key, _, value = token.partition("=")
-
-        if not key or not value:
-            raise ParsingError(
-                line_number, f"Invalid metadata token: '{token}'")
-
-        if key in metadata:
-            raise ParsingError(
-                line_number, f"Duplicate metadata key: '{key}'")
-
-        metadata[key] = value
-
-    return metadata
-
-
 class MapParser:
+    """Parse a configuration file to bui;d a drone map graph.
+
+    The parser reads the configuration file, extracts zone and connection
+    information, and constructs the corresponding graph.
+
+    Attributes:
+        ZONE_KEYS: The allowed attributes for zone definitions.
+        CONNECTION_KEYS: The allowed attributes for connection definitions.
+    """
+
+    ZONE_KEYS = frozenset({"zone", "color", "max_drones"})
+    CONNECTION_KEYS = frozenset({"max_link_capacity"})
+
     def __init__(self) -> None:
+        """Initialize the map parser with an ampty graph."""
         self._graph = Graph()
         self._nb_drones_set = False
 
     def parse(self, filepath: str) -> Graph:
+        """Parse a configuration file and builds the corresponding graph.
+
+        Args:
+            filepath: The path to the configuration file.
+
+        Returns:
+            The graph constructed from the configuration file.
+        """
         path = Path(filepath)
 
         with path.open("r", encoding="utf-8") as handle:
@@ -65,9 +70,18 @@ class MapParser:
         return self._graph
 
     def _parse_line(self, raw_line: str, line_number: int) -> None:
-        line = raw_line.strip()
+        """Parse a single line of the map file.
 
-        if not line or line.startswith("#"):
+        Args:
+            raw_line: The line to parse.
+            line_number: The line number.
+
+        Raises:
+            ParsingError: If line is invalid.
+        """
+        line = raw_line.split("#", 1)[0].strip()
+
+        if not line:
             return
 
         if line.startswith("nb_drones:"):
@@ -92,13 +106,22 @@ class MapParser:
             raise ParsingError(line_number, f"Unrecognized line: '{line}'")
 
     def _parse_nb_drones(self, line: str, line_number: int) -> None:
+        """Parse and validates the number of drones.
+
+        Args:
+            line: The configuration line.
+            line_number: The line number.
+
+        Raises:
+            ParsingError: If the value is invalid or already defined.
+        """
         if self._nb_drones_set:
             raise ParsingError(line_number, "nb_drones defined more than once")
 
         _, _, value = line.partition(":")
         value = value.strip()
 
-        if not value.isdigit() or int(value) < 1:
+        if not self._is_positive_int(value):
             raise ParsingError(
                 line_number,
                 f"Invalid nb_drones value: '{value}'"
@@ -113,7 +136,18 @@ class MapParser:
         line_number: int,
         role: ZoneRole
     ) -> None:
-        metadata = extract_metadata(line, line_number)
+        """Parse and validates a zone definition.
+
+        Args:
+            line: The configuration line to parse.
+            line_number: The line number.
+            role: The role of the zone.
+
+        Raises:
+            ParsingError: If the zone definition is invalid.
+        """
+        metadata = self._extract_metadata(
+            line, line_number, self.ZONE_KEYS)
 
         _, _, rest = line.partition(":")
         header = rest.split("[")[0].strip()
@@ -147,36 +181,44 @@ class MapParser:
             max_drones=max_drones,
         )
 
+        if role == ZoneRole.START and self._graph.start is not None:
+            raise ParsingError(line_number, "Multiple start_hub zones defined")
+
+        if role == ZoneRole.END and self._graph.end is not None:
+            raise ParsingError(line_number, "Multiple end_hub zones defined")
+
         try:
             self._graph.add_zone(zone)
         except ValueError as e:
             raise ParsingError(line_number, str(e))
 
         if role == ZoneRole.START:
-            if self._graph.start is not None:
-                raise ParsingError(
-                    line_number,
-                    "Multiple start_hub zones defined"
-                )
             self._graph.start = zone
         elif role == ZoneRole.END:
-            if self._graph.end is not None:
-                raise ParsingError(
-                    line_number,
-                    "Multiple end_hub zones defined"
-                )
             self._graph.end = zone
 
     def _parse_connection_line(self, line: str, line_number: int) -> None:
-        metadata = extract_metadata(line, line_number)
+        """Parse and validate a connection line between two zones.
+
+        Args:
+            line: The configuration line to parse.
+            line_number: The line number.
+
+        Raises:
+            ParsingError: If the connection syntax, zone,
+                or capacity are invalid.
+        """
+        metadata = self._extract_metadata(
+            line, line_number, self.CONNECTION_KEYS)
 
         _, _, rest = line.partition(":")
         header = rest.split("[")[0].strip()
 
-        if "-" not in header:
+        if header.count("-") != 1:
             raise ParsingError(
                 line_number,
                 f"Invalid connection syntax: '{header}'"
+                "(expected '<zone1>-<zone2>')"
             )
 
         name_a, _, name_b = header.partition("-")
@@ -188,12 +230,18 @@ class MapParser:
                 f"Invalid connection syntax: '{header}'"
             )
 
+        if name_a == name_b:
+            raise ParsingError(
+                line_number,
+                f"A zone cannot be connected to itself: '{name_a}'"
+            )
+
         zone_a = self._get_zone_or_error(name_a, line_number)
         zone_b = self._get_zone_or_error(name_b, line_number)
 
         capacity_str = metadata.get("max_link_capacity", "1")
 
-        if not capacity_str.isdigit() or int(capacity_str) < 1:
+        if not self._is_positive_int(capacity_str):
             raise ParsingError(
                 line_number,
                 f"Invalid max_link_capacity value: '{capacity_str}'"
@@ -209,6 +257,18 @@ class MapParser:
             raise ParsingError(line_number, str(e))
 
     def _get_zone_or_error(self, name: str, line_number: int) -> Zone:
+        """Retrieve an existing zone or raise a ParsingError if not found.
+
+        Args:
+            name: The name of a the zone to retrieve.
+            line_number: The line number where the reference occurs.
+
+        Returns:
+            The requested Zone object.
+
+        Raises:
+            ParsingError: If the zone does not exist in the graph.
+        """
         try:
             return self._graph.get_zone(name)
         except ValueError:
@@ -220,6 +280,18 @@ class MapParser:
     def _parse_zone_type(
         self, metadata: dict[str, str], line_number: int
     ) -> ZoneType:
+        """Parse and validate the zone type from metadata.
+
+        Args:
+            metadata: The extracted line metadata dictionary.
+            line_number: THe line number.
+
+        Return:
+            The corresponding ZoneType enum member.
+
+        Raises:
+            ParsingError: If the zone type os invalid.
+        """
         type_str = metadata.get("zone", "normal")
 
         try:
@@ -230,12 +302,25 @@ class MapParser:
     def _parse_max_drones(
         self, metadata: dict[str, str], line_number: int, role: ZoneRole
     ) -> int:
+        """Parse and validate the maximum number of drones allowed in a zone.
+
+        Args:
+            metadata: The extracted line metadata dictionary.
+            line_number: The line number.
+            role: The role of the zone.
+
+        Returns:
+            The maximum number of drones as an integer.
+
+        Raises:
+            ParsingError: If the max_drones values is invalid.
+        """
         if role in (ZoneRole.START, ZoneRole.END):
             return 1
 
         value = metadata.get("max_drones", "1")
 
-        if not value.isdigit() or int(value) < 1:
+        if not self._is_positive_int(value):
             raise ParsingError(
                 line_number,
                 f"Invalid max_drones value: '{value}'"
@@ -244,22 +329,118 @@ class MapParser:
         return int(value)
 
     @staticmethod
+    def _extract_metadata(
+            line: str, line_number: int, allowed_keys: frozenset[str]
+            ) -> dict[str, str]:
+        """Extract and validate metadata key-value pairs from a config line.
+
+        Args:
+            line: The raw configuration line containing a metadata block.
+            line_number: The line number.
+            allowed_keys: A set of permitted metadata keys.
+
+        Returns:
+            A dictionary containing the parsed metadata key-value pairs.
+
+        Raises:
+            ParsingError: If metadata syntax is malformed, contains duplicate
+                keys, unknown keys, or nested brackets.
+        """
+        bracket_start = line.find("[")
+
+        if bracket_start == -1:
+            if "]" in line:
+                raise ParsingError(
+                    line_number, "Unexpected ']' without matching '['")
+            return {}
+
+        bracket_end = line.find("]", bracket_start)
+
+        if bracket_end == -1:
+            raise ParsingError(
+                line_number, "Metadata block is missing closing ']'")
+
+        if line[bracket_end + 1:].strip():
+            raise ParsingError(
+                line_number, "Unexpected text after metadata block")
+
+        content = line[bracket_start + 1: bracket_end].strip()
+
+        if "[" in content:
+            raise ParsingError(line_number, "Nested '[' in metadata block")
+
+        metadata: dict[str, str] = {}
+
+        for token in content.split():
+            key, sep, value = token.partition("=")
+
+            if not sep or not key or not value:
+                raise ParsingError(
+                    line_number, f"Invalid metadata token: '{token}'")
+
+            if key not in allowed_keys:
+                raise ParsingError(
+                    line_number, f"Unknown metadata key: '{key}'")
+
+            if key in metadata:
+                raise ParsingError(
+                    line_number, f"Duplicate metadata key: '{key}'")
+
+            metadata[key] = value
+
+        return metadata
+
+    @staticmethod
+    def _is_positive_int(value: str) -> bool:
+        """Check if a string represents a stricly positive integer (>= 1).
+
+        Args:
+            value: The string to check.
+
+        Returns:
+            True if the string represents a positive integer, False otherwise.
+        """
+        return value.isascii() and value.isdigit() and int(value) >= 1
+
+    @staticmethod
     def _is_integer(value: str) -> bool:
-        if value.startswith("-"):
-            return value[1:].isdigit()
-        return value.isdigit()
+        """Check if a string represents a valid integer.
+
+        Args:
+            value: The string to check.
+
+        Returns:
+            True if the string represents an integer, False otherwise.
+        """
+        digits = value[1:] if value.startswith("-") else value
+        return digits.isascii() and digits.isdigit()
 
     @staticmethod
     def _validate_zone_name(name: str, line_number: int) -> None:
+        """Validate that a zone name does not contain forbiden characters.
+
+        Args:
+            name: The zone name to validate.
+            line_number: The line number.
+
+        Raises:
+            ParsingError: If the name is empty or contains hyphens or spaces.
+        """
         if not name or "-" in name or " " in name:
             raise ParsingError(line_number, f"Invalid zone name: '{name}'")
 
     def _validate_graph(self) -> None:
+        """Validate that the parsed graph contains all required elements.
+
+        Raises:
+            ParsingError: If nb_drones was not defined, or if start_hub/end_hub
+                zones are missing.
+        """
         if not self._nb_drones_set:
-            raise ParsingError(0, "nb_drones was never defined")
+            raise ParsingError(None, "nb_drones was never defined")
 
         if self._graph.start is None:
-            raise ParsingError(0, "No start_hub zone defined")
+            raise ParsingError(None, "No start_hub zone defined")
 
         if self._graph.end is None:
-            raise ParsingError(0, "No end_hub zone defined")
+            raise ParsingError(None, "No end_hub zone defined")
