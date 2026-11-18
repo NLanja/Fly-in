@@ -257,6 +257,7 @@ class Graph:
         """Initialize an empty graph."""
         self.zones: dict[str, Zone] = {}
         self.connections: list[Connection] = []
+        self._adjacency: dict[Zone, list[Connection]] = {}
         self.start: Zone | None = None
         self.end: Zone | None = None
         self.nb_drones: int = 0
@@ -274,6 +275,7 @@ class Graph:
             raise ValueError(f"Duplicate zone name: {zone.name}")
 
         self.zones[zone.name] = zone
+        self._adjacency[zone] = []
 
     def get_zone(self, name: str) -> Zone:
         """Retrieve a zone by its name.
@@ -312,6 +314,39 @@ class Graph:
                     f"{connection.zone_a.name} and {connection.zone_b.name}"
                 )
         self.connections.append(connection)
+        self._adjacency[connection.zone_a].append(connection)
+        self._adjacency[connection.zone_b].append(connection)
+
+    def connections_of(self, zone: Zone) -> list[Connection]:
+        """Return all connections attached to given zone.
+
+        Args:
+            zone: The zone whose connections must be retrieved.
+
+        Returns:
+            The list of connections touching the zone.
+        """
+        return self._adjacency[zone]
+
+    def get_connection(self, zone_a: Zone, zone_b: Zone) -> Connection:
+        """Return the connection linking two zones.
+
+        Args:
+            zone_a: The first zone.
+            zone_b: The second zone.
+        
+        Returns:
+            The connection between the two zones.
+        
+        Raises:
+            ValueError: If the two zones are not directly connected.
+        """
+        for connection in self._adjacency[zone_a]:
+            if connection.other_end(zone_a) is zone_b:
+                return connection
+        
+        raise ValueError(f"No connection between {zone_a.name} "
+                         f"and {zone_b.name}")
 
     def neighbors(self, zone: Zone) -> list[Zone]:
         """Return all zones directly connected to the given zone.
@@ -322,10 +357,4 @@ class Graph:
         Returns:
             A list of zones directly connected to the given zone.
         """
-        result = []
-
-        for connection in self.connections:
-            if connection.involves(zone):
-                result.append(connection.other_end(zone))
-
-        return result
+        return [c.other_end(zone) for c in self._adjacency[zone]]
