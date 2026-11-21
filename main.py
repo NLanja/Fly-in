@@ -2,13 +2,16 @@ import sys
 
 from config_parse import ParsingError, MapParser
 from graph import Graph
+from scheduler import Scheduler, SchedulingError
 
 
 class Application:
     DEFAULT_MAP = "maps/easy/01_linear_path.txt"
 
     def __init__(self, argv: list[str]) -> None:
-        self._map_path = argv[1] if len(argv) > 1 else self.DEFAULT_MAP
+        args = [a for a in argv[1:] if not a.startswith("--")]
+        self._map_path = args[0] if args else self.DEFAULT_MAP
+        self._show_info = "--info" in argv
 
     def run(self) -> int:
         try:
@@ -20,7 +23,18 @@ class Application:
         except ParsingError as e:
             return self._fail(str(e))
 
-        self._print_summary(graph)
+        if self._show_info:
+            self._print_summary(graph)
+
+        try:
+            simulation = Scheduler(graph).solve()
+        except SchedulingError as e:
+            return self._fail(str(e))
+        
+        for line in simulation.history:
+            print(line)
+        
+        print(f"Total turns: {simulation.turn}", file=sys.stderr)
         return 0
 
     @staticmethod
