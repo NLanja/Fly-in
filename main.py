@@ -30,10 +30,10 @@ class Application:
             simulation = Scheduler(graph).solve()
         except SchedulingError as e:
             return self._fail(str(e))
-        
+
         for line in simulation.history:
             print(line)
-        
+
         print(f"Total turns: {simulation.turn}", file=sys.stderr)
         return 0
 

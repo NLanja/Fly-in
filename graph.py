@@ -334,17 +334,17 @@ class Graph:
         Args:
             zone_a: The first zone.
             zone_b: The second zone.
-        
+
         Returns:
             The connection between the two zones.
-        
+
         Raises:
             ValueError: If the two zones are not directly connected.
         """
         for connection in self._adjacency[zone_a]:
             if connection.other_end(zone_a) is zone_b:
                 return connection
-        
+
         raise ValueError(f"No connection between {zone_a.name} "
                          f"and {zone_b.name}")
 
