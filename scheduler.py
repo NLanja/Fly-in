@@ -63,11 +63,14 @@ class _Weights:
         priority: Bonus for each priority zone entered.
         wait: Penalty for each turn spent waiting outside the start.
         jitter: Amplitude of the random noise added to each step.
+        move: Travel penalty, kept above other weights to prefer waiting
+            over unnecessary detours.
     """
 
     priority: float
     wait: float
     jitter: float
+    move: float = 2.0
 
 
 class _Reservations:
@@ -344,8 +347,9 @@ class Scheduler:
                     continue
 
                 bonus = weights.priority if option.is_priority else 0.0
+                travel = weights.move * option.duration
                 relax(state, option.target, arrival,
-                      score - bonus + noise())
+                      score + travel - bonus + noise())
 
         return None
 
