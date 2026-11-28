@@ -6,6 +6,9 @@ install:
 run:
 	uv run python main.py $(MAP)
 
+visualize:
+	uv run python main.py $(MAP) --visualize
+
 debug:
 	uv run python -m pdb main.py $(MAP)
 
@@ -22,4 +25,4 @@ lint-strict:
 	uv run flake8 --exclude=".venv" .
 	uv run mypy --strict .
 
-.PHONY: all install run debug clean lint lint-strict
+.PHONY: all install run visualize debug clean lint lint-strict
