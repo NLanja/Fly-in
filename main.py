@@ -1,3 +1,4 @@
+import os
 import sys
 from pathlib import Path
 
@@ -45,6 +46,7 @@ class Application:
         return 0
 
     def _run_visualizer(self, graph: Graph, simulation: Simulation) -> int:
+        os.environ["PYGAME_HIDE_SUPPORT_PROMPT"] = "1"
         try:
             from visual_utils import VisualError
             from replay import Replay, ReplayError
@@ -52,6 +54,7 @@ class Application:
         except ImportError as e:
             return self._report_error(f"Cannot load the visualizer: {error}")
 
+        print("Visualizer running...", file=sys.stderr)
 
         try:
             replay = Replay(graph, simulation.history)

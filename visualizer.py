@@ -359,6 +359,7 @@ class Visualizer:
         try:
             pygame.display.init()
             pygame.font.init()
+            pygame.display.set_icon(pygame.Surface((32, 32), pygame.SRCALPHA))
             self._screen = pygame.display.set_mode(size, flags)
             pygame.display.set_caption(f"Fly-in - {self._title}")
             assets = AssetLibrary(self._assets_dir)
