@@ -1,8 +1,10 @@
 import sys
+from pathlib import Path
 
 from config_parse import ParsingError, MapParser
 from graph import Graph
 from scheduler import Scheduler, SchedulingError
+from simulation import Simulation
 
 
 class Application:
@@ -12,6 +14,7 @@ class Application:
         args = [a for a in argv[1:] if not a.startswith("--")]
         self._map_path = args[0] if args else self.DEFAULT_MAP
         self._show_info = "--info" in argv
+        self.visualize_enabled = "--visualize" in argv
 
     def run(self) -> int:
         try:
@@ -35,6 +38,27 @@ class Application:
             print(line)
 
         print(f"Total turns: {simulation.turn}", file=sys.stderr)
+
+        if self.visualize_enabled:
+            return self._run_visualizer(graph, simulation)
+
+        return 0
+
+    def _run_visualizer(self, graph: Graph, simulation: Simulation) -> int:
+        try:
+            from visual_utils import VisualError
+            from replay import Replay, ReplayError
+            from visualizer import Visualizer
+        except ImportError as e:
+            return self._report_error(f"Cannot load the visualizer: {error}")
+
+
+        try:
+            replay = Replay(graph, simulation.history)
+            Visualizer(graph, replay, Path(self._map_path).stem).run()
+        except (VisualError, ReplayError) as e:
+            return self._fail(str(e))
+
         return 0
 
     @staticmethod
