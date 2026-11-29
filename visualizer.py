@@ -5,12 +5,13 @@ from pathlib import Path
 import pygame
 
 from graph import Graph
-from visual_utils import(
-    TEXT_BRIGHT, TEXT_DIM, WHITE, AssetLibrary, Color, VisualError,
+from visual_utils import (
+    TEXT_BRIGHT, TEXT_DIM, WHITE, AssetLibrary, VisualError,
     TextRenderer,
 )
 from replay import Replay
 from scene import Frame, SceneRenderer
+
 
 class Playback:
     """Controls the time of the replay: play, pause, speed and steps.
@@ -134,6 +135,19 @@ class Hud:
     """Texts and buttons drawn above the scene."""
 
     _MARGIN = 26
+    _FILLS: dict[int, tuple[int, int, int, int]] = {
+        0: (6, 12, 26, 150), 1: (10, 22, 42, 205), 2: (36, 84, 122, 230),
+    }
+    _EDGES: dict[int, tuple[int, int, int, int]] = {
+        0: (130, 180, 220, 70), 1: (130, 180, 220, 120),
+        2: (190, 230, 255, 230),
+    }
+    _ACCENT = (110, 200, 255)
+    _HINT = (120, 155, 185)
+    _HINT_FULL = (
+        "SPACE: PLAY/PAUSE   LEFT/RIGHT: STEP   UP/DOWN: SPEED   "
+        "WHEEL: ZOOM   DRAG: MOVE   F: FIT   R: RESTART   ESC: QUIT")
+    _HINT_SHORT = "SPACE: PLAY/PAUSE   LEFT/RIGHT: STEP   F: FIT   ESC: QUIT"
 
     def __init__(self, text: TextRenderer, replay: Replay, title: str) -> None:
         """Prepare the heads-up display.
@@ -147,6 +161,7 @@ class Hud:
         self._replay = replay
         self._title = title
         self._buttons: dict[str, pygame.Rect] = {}
+        self._boxes: dict[tuple[int, int, int], pygame.Surface] = {}
 
     def hit(self, pos: tuple[int, int]) -> str | None:
         """Find the button under the cursor.
@@ -180,54 +195,129 @@ class Hud:
         shown = frame.shown
         total = self._replay.nb_drones
         delivered = self._replay.delivered(shown)
-        big = round(27 * scale)
-        small = round(19 * scale)
         edge = round(self._MARGIN * scale)
+        pad = round(10 * scale)
 
-        self._right(surface, f"SIMULATION TURN: {shown}", width - edge,
-                    edge, big, TEXT_BRIGHT)
-        self._right(surface, f"DRONES DELIVERED: {delivered}/{total}",
-                    width - edge, edge + round(big * 1.25), big, TEXT_BRIGHT)
+        self._draw_counters(
+            surface, shown, delivered, total, round(27 * scale), edge, pad)
+        self._draw_stats(surface, shown, round(19 * scale), edge, pad)
+        row_top = self._draw_controls(
+            surface, playback, hover, scale, edge)
 
-        stats = [
+        if frame.shown == frame.last and not frame.animating:
+            banner = (f"ALL DRONES DELIVERED IN {frame.last} TURNS"
+                      if delivered == total else "SIMULATION ENDED")
+            text = self._text.render(
+                banner, round(27 * scale), (140, 240, 170), 3.0)
+            rect = text.get_rect(
+                midbottom=(width // 2, row_top - round(14 * scale)))
+            self._panel(surface, rect.inflate(4 * pad, 2 * pad))
+            surface.blit(text, rect)
+
+    def _box(self, size: tuple[int, int], style: int) -> pygame.Surface:
+        key = (size[0], size[1], style)
+        cached = self._boxes.get(key)
+
+        if cached is not None:
+            return cached
+
+        if len(self._boxes) > 64:
+            self._boxes.clear()
+
+        box = pygame.Surface(size, pygame.SRCALPHA)
+        rect = box.get_rect()
+        radius = min(12, rect.height // 2)
+        pygame.draw.rect(box, self._FILLS[style], rect, border_radius=radius)
+        pygame.draw.rect(
+            box, self._EDGES[style], rect, 1, border_radius=radius)
+        self._boxes[key] = box
+        return box
+
+    def _panel(self, surface: pygame.Surface, rect: pygame.Rect) -> None:
+        surface.blit(self._box(rect.size, 0), rect)
+
+    def _draw_counters(
+        self, surface: pygame.Surface, shown: int, delivered: int,
+        total: int, size: int, edge: int, pad: int,
+    ) -> None:
+        lines = [f"SIMULATION TURN: {shown}",
+                 f"DRONES DELIVERED: {delivered}/{total}"]
+        images = [self._text.render(t, size, TEXT_BRIGHT, 2.0) for t in lines]
+        step = round(size * 1.25)
+        width = max(image.get_width() for image in images)
+        panel = pygame.Rect(
+            0, 0, width + 2 * pad, step + images[1].get_height() + 2 * pad)
+        panel.topright = (surface.get_width() - edge + pad, edge - pad)
+        self._panel(surface, panel)
+
+        for index, image in enumerate(images):
+            surface.blit(image, image.get_rect(
+                topright=(surface.get_width() - edge, edge + index * step)))
+
+    def _draw_stats(
+        self, surface: pygame.Surface, shown: int, size: int, edge: int,
+        pad: int,
+    ) -> None:
+        lines = [
             f"MAP: {self._title.upper()}",
             f"MOVES THIS TURN: {self._replay.moves(shown)}",
             f"TOTAL TURNS: {self._replay.total_turns}",
             f"AVG TURNS / DRONE: {self._replay.average_turns():.1f}",
         ]
+        images = [self._text.render(t, size, TEXT_DIM, 1.6) for t in lines]
+        step = round(size * 1.3)
+        width = max(image.get_width() for image in images)
+        height = step * (len(images) - 1) + images[-1].get_height()
+        self._panel(surface, pygame.Rect(
+            edge - pad, edge - pad, width + 2 * pad, height + 2 * pad))
 
-        for index, line in enumerate(stats):
-            surface.blit(
-                self._text.render(line, small, TEXT_DIM, 1.6),
-                (edge, edge + index * round(small * 1.3)))
+        for index, image in enumerate(images):
+            surface.blit(image, (edge, edge + index * step))
 
-        self._buttons.clear()
+    def _draw_controls(
+        self, surface: pygame.Surface, playback: Playback,
+        hover: str | None, scale: float, edge: int,
+    ) -> int:
+        width, height = surface.get_size()
+        size = max(13, round(21 * scale))
+        pad_x, pad_y = round(14 * scale), round(7 * scale)
+        hint_size = max(11, round(14 * scale))
+        hint_top = height - round(18 * scale) - hint_size
         labels = [
             ("restart", "RESTART"),
             ("play", self._play_label(playback)),
             ("speed", f"SPEED: {playback.speed:g}x"),
         ]
-        bottom = height - edge
+        images = [
+            (name, self._text.render(
+                label, size, WHITE if hover == name else TEXT_BRIGHT, 1.5))
+            for name, label in labels
+        ]
+        button_height = images[0][1].get_height() + 2 * pad_y
+        row_top = hint_top - round(8 * scale) - button_height
+        right = width - edge
+        self._buttons.clear()
 
-        for name, label in labels:
-            color = WHITE if hover == name else TEXT_BRIGHT
-            rect = self._right(surface, label, width - edge,
-                               bottom - big, big, color)
-            self._buttons[name] = rect.inflate(16, 8)
-            bottom -= round(big * 1.25)
+        for name, image in reversed(images):
+            rect = pygame.Rect(
+                0, row_top, image.get_width() + 2 * pad_x, button_height)
+            rect.right = right
+            right = rect.left - round(10 * scale)
+            surface.blit(
+                self._box(rect.size, 2 if hover == name else 1), rect)
+            surface.blit(image, image.get_rect(center=rect.center))
+            self._buttons[name] = rect
 
-        hint = ("SPACE: PLAY/PAUSE   LEFT/RIGHT: STEP   UP/DOWN: SPEED   "
-                "WHEEL: ZOOM   DRAG: MOVE   F: FIT   R: RESTART   ESC: QUIT")
+        hint = self._HINT_FULL
+
+        if self._text.render(hint, hint_size, self._HINT, 1.0).get_width() \
+                > width - 2 * edge:
+            hint = self._HINT_SHORT
+
         surface.blit(
-            self._text.render(hint, max(11, round(14 * scale)),
-                              (88, 118, 140), 1.0),
-            (edge, height - edge - round(14 * scale)))
-
-        if frame.shown == frame.last and not frame.animating:
-            banner = (f"ALL DRONES DELIVERED IN {frame.last} TURNS"
-                      if delivered == total else "SIMULATION ENDED")
-            text = self._text.render(banner, big, (140, 240, 170), 3.0)
-            surface.blit(text, text.get_rect(midtop=(width // 2, edge)))
+            self._text.render(hint, hint_size, self._HINT, 1.0),
+            (edge, hint_top))
+        return row_top
 
     @staticmethod
     def _play_label(playback: Playback) -> str:
@@ -243,28 +333,6 @@ class Hud:
             return "PAUSE"
 
         return "REPLAY" if playback.finished else "PLAY"
-
-    def _right(
-        self, surface: pygame.Surface, label: str, right: int, top: int,
-        size: int, color: Color,
-    ) -> pygame.Rect:
-        """Draw a text aligned on its right side.
-
-        Args:
-            surface: The surface to draw on.
-            label: The text.
-            right: The x position of the right edge.
-            top: The y position of the top edge.
-            size: The font size.
-            color: The text color.
-
-        Returns:
-            The rectangle covered by the text.
-        """
-        image = self._text.render(label, size, color, 2.0)
-        rect = image.get_rect(topright=(right, top))
-        surface.blit(image, rect)
-        return rect
 
 
 class Visualizer:
@@ -299,6 +367,7 @@ class Visualizer:
         self._scene: SceneRenderer | None = None
         self._hud: Hud | None = None
         self._dragging = False
+        self._hand = False
         self._started = time.monotonic()
 
     def run(self) -> None:
@@ -377,7 +446,21 @@ class Visualizer:
         frame = self.playback.frame(time.monotonic() - self._started)
         self._scene.draw(self._screen, frame)
         hover = self._hud.hit(pygame.mouse.get_pos())
+        self._update_cursor(hover is not None)
         self._hud.draw(self._screen, frame, self.playback, hover)
+
+    def _update_cursor(self, hand: bool) -> None:
+        if hand == self._hand:
+            return
+
+        self._hand = hand
+
+        try:
+            pygame.mouse.set_cursor(
+                pygame.SYSTEM_CURSOR_HAND if hand
+                else pygame.SYSTEM_CURSOR_ARROW)
+        except pygame.error:
+            pass
 
     def _handle(self, event: pygame.event.Event) -> bool:
         """React to one event.

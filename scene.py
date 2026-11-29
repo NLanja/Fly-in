@@ -53,7 +53,7 @@ class _LinkGeometry:
     def normal(self) -> pygame.Vector2:
         side = pygame.Vector2(-self.direction.y, self.direction.x)
         return side if side.y <= 0 else -side
-        
+
     def corners(self, grow: float = 0.0) -> list[pygame.Vector2]:
         side = pygame.Vector2(-self.direction.y, self.direction.x)
         half = side * (self.width / 2 + grow)
@@ -79,7 +79,7 @@ class SceneRenderer:
         self._text = text
         self._palette = ZonePalette()
         self._zones = list(graph.zones.values())
-        self._directions = replay.main_directions() 
+        self._directions = replay.main_directions()
         self._centers: dict[Zone, pygame.Vector2] = {}
         self._links: dict[Connection, _LinkGeometry] = {}
         self._radius = 40.0
@@ -87,15 +87,19 @@ class SceneRenderer:
         self._layer: pygame.Surface | None = None
         self._poses: dict[int, dict[int, _Pose]] = {}
         self._labelled: set[Zone] = set()
+        self._status_zones: set[Zone] = set()
         self._slot_cache: dict[
             tuple[int, int], list[tuple[pygame.Vector2, float]]
         ] = {}
 
     def fit(self, size: tuple[int, int]) -> None:
         width, height = size
-        area = pygame.Rect(0, 0, width, height).inflate(
-            -min(width * 0.2, 260), -min(height * 0.3, 240))
-        area.move_ip(0, -round(height * 0.03))
+        side = round(min(width * 0.2, 260) / 2)
+        top = round(height * 0.13)
+        bottom = round(height * 0.29)
+        area = pygame.Rect(
+            side, top, max(1, width - 2 * side),
+            max(1, height - top - bottom))
         self.viewport.fit(self._zones, area)
         self.refresh()
 
@@ -107,7 +111,7 @@ class SceneRenderer:
         self._links = {
             c: self._link_geometry(c) for c in self._graph.connections
         }
-        self._labelled = self._choose_labels()
+        self._labelled, self._status_zones = self._choose_labels()
         self._static = None
         self._poses.clear()
 
@@ -141,47 +145,72 @@ class SceneRenderer:
         gaps = [g for g in gaps if g > 0]
         return min(gaps) if gaps else 200.0
 
-    def _choose_labels(self) -> set[Zone]:
+    def _choose_labels(self) -> tuple[set[Zone], set[Zone]]:
         ordered = sorted(
             self._zones, key=lambda z: z.role == ZoneRole.REGULAR)
+        planets = {z: self._planet_box(z) for z in self._zones}
         placed: list[pygame.Rect] = []
-        chosen: set[Zone] = set()
-        name_size = self._label_size()
-        status_size = self._status_size()
+        names: set[Zone] = set()
+        statuses: set[Zone] = set()
 
         for zone in ordered:
-            name = self._text.render(
-                self._zone_title(zone), name_size, TEXT_BRIGHT, 2.0)
+            others = [r for z, r in planets.items() if z is not zone]
+
+            for with_status in (True, False):
+                box = self._label_box(zone, with_status)
+
+                if box.collidelist(placed + others) == -1:
+                    placed.append(box)
+                    names.add(zone)
+
+                    if with_status:
+                        statuses.add(zone)
+
+                    break
+
+        return names, statuses
+
+    def _planet_box(self, zone: Zone) -> pygame.Rect:
+        center = self._centers[zone]
+        half = round(self._zone_radius(zone) * 0.85)
+        return pygame.Rect(
+            round(center.x) - half, round(center.y) - half,
+            2 * half, 2 * half)
+
+    def _label_box(self, zone: Zone, with_status: bool) -> pygame.Rect:
+        name_size = self._label_size()
+        status_size = self._status_size()
+        name = self._text.render(
+            self._zone_title(zone), name_size, TEXT_BRIGHT, 2.0)
+        width = name.get_width()
+        height = name_size + 2
+
+        if with_status:
+            count = (zone.max_drones if zone.role == ZoneRole.REGULAR
+                     else self._graph.nb_drones)
             status = self._text.render(
-                self._status_text(zone, zone.max_drones
-                                  if zone.role == ZoneRole.REGULAR
-                                  else self._graph.nb_drones),
-                status_size, TEXT_DIM, 1.4)
+                self._status_text(zone, count), status_size, TEXT_DIM, 1.4)
+            width = max(width, status.get_width())
+            height = name_size + status_size + 6
 
-            box = pygame.Rect(0, 0, max(name.get_width(),
-                                        status.get_width()) + 8,
-                              name_size + status_size + 6)
-            center = self._centers[zone]
-            box.midtop = (round(center.x),
-                          round(center.y + self._zone_radius(zone) * 1.22))
-            
-            if box.collidelist(placed) == -1:
-                placed.append(box)
-                chosen.add(zone)
-
-        return chosen
+        box = pygame.Rect(0, 0, width + 8, height)
+        center = self._centers[zone]
+        box.midtop = (
+            round(center.x),
+            round(center.y + self._zone_radius(zone) * 1.22))
+        return box
 
     @staticmethod
     def _zone_title(zone: Zone) -> str:
         return zone.name.replace("_", " ").upper()
-    
+
     def _zone_radius(self, zone: Zone) -> float:
         if zone.role != ZoneRole.REGULAR:
             return self._radius * 1.25
-        
+
         if zone.zone_type == ZoneType.BLOCKED:
             return self._radius * 0.85
-        
+
         return self._radius
 
     def _link_geometry(self, link: Connection) -> _LinkGeometry:
@@ -210,14 +239,14 @@ class SceneRenderer:
 
         for zone in self._zones:
             self._draw_planet(decor, zone)
-        
+
         rings = pygame.Surface(size, pygame.SRCALPHA)
 
         for zone in self._zones:
             self._draw_rings(rings, zone)
-        
+
         decor.blit(rings, (0, 0))
- 
+
         for zone in self._zones:
             if zone in self._labelled:
                 self._draw_name(decor, zone)
@@ -231,7 +260,7 @@ class SceneRenderer:
         for zone in self._zones:
             if zone.role == ZoneRole.REGULAR:
                 continue
-            
+
             cx, cy = self._centers[zone]
             radius = self._zone_radius(zone)
             pygame.draw.line(layer, line, (0, cy), (width, cy))
@@ -245,7 +274,7 @@ class SceneRenderer:
     ) -> None:
         if geometry.start.distance_to(geometry.end) < 2:
             return
-        
+
         corners = geometry.corners()
         pygame.draw.polygon(layer, (*self._BAND, 34), corners)
         edge = (*self._BAND, 105)
@@ -281,7 +310,7 @@ class SceneRenderer:
         if zone.zone_type == ZoneType.RESTRICTED:
             self._dashed_circle(layer, center, radius * 1.14,
                                 (255, 160, 90, 230))
-    
+
         if zone.zone_type == ZoneType.BLOCKED:
             reach = radius * 0.62
             cross = (232, 84, 84, 235)
@@ -315,11 +344,10 @@ class SceneRenderer:
         surface.blit(label, label.get_rect(midtop=(center.x, top)))
 
     def _label_size(self) -> int:
-        return max(14, min(26, round(self._radius * 0.36)))
+        return max(15, min(26, round(self._radius * 0.36)))
 
     def _status_size(self) -> int:
-        return max(11, round(self._label_size() * 0.68))
-
+        return max(12, round(self._label_size() * 0.68))
 
     def _clear_layer(self, size: tuple[int, int]) -> pygame.Surface:
         if self._layer is None or self._layer.get_size() != size:
@@ -372,13 +400,17 @@ class SceneRenderer:
         self, surface: pygame.Surface, frame: Frame
     ) -> None:
         usage = self._replay.link_usage(self._usage_turn(frame))
-        size = max(11, round(self._radius * 0.24))
+        size = max(12, round(self._radius * 0.24))
 
         for link, geometry in self._links.items():
             if geometry.start.distance_to(geometry.end) < size * 5:
                 continue
 
             used = usage.get(link, 0)
+
+            if used == 0:
+                continue
+
             color: Color = TEXT_DIM
             if used >= link.max_link_capacity:
                 color = (255, 200, 96)
@@ -394,8 +426,12 @@ class SceneRenderer:
                 angle += 180
 
             label = self._text.render_rotated(
-                f"CAP: {used}/{link.max_link_capacity}", size, color, angle)
-            spot = geometry.middle + geometry.normal * (
+                f"CAP: {used}/{link.max_link_capacity}", size, color,
+                angle, True)
+            length = geometry.start.distance_to(geometry.end)
+            along = 0.3 if length > size * 9 else 0.5
+            anchor = geometry.start + (geometry.end - geometry.start) * along
+            spot = anchor + geometry.normal * (
                 geometry.width / 2 + size * 0.9)
             surface.blit(label, label.get_rect(center=spot))
 
@@ -423,7 +459,7 @@ class SceneRenderer:
         size = self._status_size()
 
         for zone in self._zones:
-            if zone not in self._labelled:
+            if zone not in self._status_zones:
                 continue
 
             count = len(occupants.get(zone, []))
@@ -537,41 +573,6 @@ class SceneRenderer:
 
         for drone_id, pos, size, color in moving:
             self._draw_drone(surface, drone_id, pos, size, color, True)
-
-
-
- 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
     def _draw_drone(
         self, surface: pygame.Surface, drone_id: int,

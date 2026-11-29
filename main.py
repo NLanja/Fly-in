@@ -52,7 +52,7 @@ class Application:
             from replay import Replay, ReplayError
             from visualizer import Visualizer
         except ImportError as e:
-            return self._report_error(f"Cannot load the visualizer: {error}")
+            return self._report_error(f"Cannot load the visualizer: {e}")
 
         print("Visualizer running...", file=sys.stderr)
 

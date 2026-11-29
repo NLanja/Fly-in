@@ -37,7 +37,7 @@ class Replay:
         self._usage: list[dict[Connection, int]] = [{}]
         for turn in range(1, self.total_turns + 1):
             self._usage.append(self._compute_usage(turn))
-        
+
     def state(self, turn: int, drone_id: int) -> DroneState:
         return self._states[turn][drone_id - 1]
 
@@ -61,7 +61,7 @@ class Replay:
 
     def link_usage(self, turn: int) -> dict[Connection, int]:
         return self._usage[turn]
-    
+
     def average_turns(self) -> float:
         arrivals: list[int] = []
 
@@ -93,7 +93,7 @@ class Replay:
                 best_count[connection] = count
 
         return best
-    
+
     def _apply(self, line: str, number: int) -> list[DroneState]:
         states = list(self._states[number - 1])
         tokens = line.split()
@@ -111,10 +111,10 @@ class Replay:
             except ValueError as exc:
                 raise ReplayError(
                     f"Turn {number}: bad token '{token}'") from exc
-                
+
             if not 1 <= drone_id <= self.nb_drones:
                 raise ReplayError(f"Turn {number}: unknown drone D{drone_id}")
-    
+
             if len(zones) == 1:
                 states[drone_id - 1] = DroneState(zones[0])
             else:
@@ -153,5 +153,5 @@ class Replay:
             leg = self._leg(turn, drone_id)
             if leg is not None:
                 usage[leg[0]] = usage.get(leg[0], 0) + 1
-        
+
         return usage

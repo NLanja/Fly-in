@@ -70,12 +70,12 @@ class ZonePalette:
     def _parse(name: str | None) -> Color | None:
         if not name or name.lower() == "none":
             return None
-        
+
         try:
             parsed = pygame.Color(name)
         except ValueError:
             return None
-        
+
         return parsed.r, parsed.g, parsed.b
 
 
@@ -91,7 +91,7 @@ class TextRenderer:
             tuple[str, int, Color, float, int], pygame.Surface
         ] = {}
         self._rotated: dict[
-            tuple[str, int, Color, int], pygame.Surface
+            tuple[str, int, Color, int, bool], pygame.Surface
         ] = {}
 
     def render(
@@ -108,7 +108,7 @@ class TextRenderer:
 
         if cached is not None:
             return cached
-        
+
         if len(self._cache) > self._CACHE_LIMIT:
             self._cache.clear()
 
@@ -127,27 +127,40 @@ class TextRenderer:
         for glyph, advance in zip(glyphs, advances):
             surface.blit(glyph, (round(cursor), 0))
             cursor += advance + spacing
-        
+
         if alpha < 255:
             surface.set_alpha(alpha)
-        
+
         self._cache[key] = surface
         return surface
 
     def render_rotated(
-        self, text: str, size: int, color: Color, angle: float
+        self, text: str, size: int, color: Color, angle: float,
+        backdrop: bool = False,
     ) -> pygame.Surface:
-        key = (text, size, color, round(angle))
+        key = (text, size, color, round(angle), backdrop)
         cached = self._rotated.get(key)
 
         if cached is not None:
             return cached
-        
+
         if len(self._rotated) > self._CACHE_LIMIT:
             self._rotated.clear()
 
-        surface = pygame.transform.rotate(
-            self.render(text, size, color, 1.0), key[3])
+        base = self.render(text, size, color, 1.0)
+
+        if backdrop:
+            pad = max(2, size // 4)
+            box = pygame.Surface(
+                (base.get_width() + 2 * pad, base.get_height() + pad),
+                pygame.SRCALPHA)
+            pygame.draw.rect(
+                box, (6, 12, 26, 190), box.get_rect(),
+                border_radius=box.get_height() // 2)
+            box.blit(base, (pad, pad // 2))
+            base = box
+
+        surface = pygame.transform.rotate(base, key[3])
         self._rotated[key] = surface
         return surface
 
@@ -157,7 +170,7 @@ class TextRenderer:
         if font is None:
             font = pygame.font.Font(None, size)
             self._fonts[size] = font
-        
+
         return font
 
 
@@ -170,6 +183,7 @@ class AssetLibrary:
     }
     _BACKGROUND = "background_light.webp"
     _BACKGROUND_WIDTH = 2560
+    _VEIL = 105
 
     def __init__(self, directory: Path) -> None:
         self._originals: dict[str, pygame.Surface] = {}
@@ -181,13 +195,13 @@ class AssetLibrary:
         self._tint_cache: dict[tuple[str, Color, int], pygame.Surface] = {}
         self._glow_cache: dict[tuple[Color, int, int], pygame.Surface] = {}
         self._cover_cache: dict[tuple[int, int], pygame.Surface] = {}
-    
+
     def background(self, size: tuple[int, int]) -> pygame.Surface:
         cached = self._cover_cache.get(size)
-    
+
         if cached is not None:
             return cached
-        
+
         self._cover_cache.clear()
         width, height = size
         source_w, source_h = self._background.get_size()
@@ -197,9 +211,12 @@ class AssetLibrary:
             (math.ceil(source_w * ratio), math.ceil(source_h * ratio)))
         cover = pygame.Surface(size)
         cover.blit(scaled, scaled.get_rect(center=(width // 2, height // 2)))
+        veil = pygame.Surface(size, pygame.SRCALPHA)
+        veil.fill((3, 6, 16, self._VEIL))
+        cover.blit(veil, (0, 0))
         self._cover_cache[size] = cover
         return cover
-    
+
     def tinted(self, name: str, color: Color, size: int) -> pygame.Surface:
         size = max(2, size)
         key = (name, color, size)
@@ -207,7 +224,7 @@ class AssetLibrary:
 
         if cached is not None:
             return cached
-    
+
         if len(self._tint_cache) > self._CACHE_LIMIT:
             self._tint_cache.clear()
 
@@ -228,30 +245,30 @@ class AssetLibrary:
 
         if cached is not None:
             return cached
-        
+
         if len(self._glow_cache) > self._CACHE_LIMIT:
             self._glow_cache.clear()
 
         surface = pygame.Surface((radius * 2, radius * 2), pygame.SRCALPHA)
         steps = min(radius, 36)
-        
+
         for i in range(steps, 0, -1):
-            fade = (1 - i / steps) ** 2  
+            fade = (1 - i / steps) ** 2
             pygame.draw.circle(
                 surface, (*color, round(strength * fade)),
                 (radius, radius), radius * i / steps)
         self._glow_cache[key] = surface
         return surface
-   
+
     @staticmethod
     def _load(path: Path, alpha: bool) -> pygame.Surface:
         try:
             image = pygame.image.load(str(path))
         except (FileNotFoundError, pygame.error) as exc:
             raise VisualError(f"Cannot load image '{path}': {exc}") from exc
-        
+
         return image.convert_alpha() if alpha else image.convert()
-       
+
     def _load_background(self, path: Path) -> pygame.Surface:
         image = self._load(path, False)
         width = min(self._BACKGROUND_WIDTH, image.get_width())
@@ -299,7 +316,8 @@ class Viewport:
             self.origin.y - y * self.scale)
 
     def zoom_at(self, anchor: pygame.Vector2, factor: float) -> None:
-        new_scale = max(self.MIN_SCALE, min(self.MAX_SCALE, self.scale * factor))
+        new_scale = max(
+            self.MIN_SCALE, min(self.MAX_SCALE, self.scale * factor))
         real = new_scale / self.scale
         self.origin = anchor - (anchor - self.origin) * real
         self.scale = new_scale
