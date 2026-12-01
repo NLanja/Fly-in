@@ -1,3 +1,11 @@
+"""Draws the drone network: zones, connections and animated drones.
+
+The decor (background, connections, planets, names) never changes while
+the camera stays still, so it is drawn once into a cached layer. Only
+what depends on the current turn is drawn on every frame.
+"""
+
+
 import math
 from dataclasses import dataclass
 import pygame
@@ -12,6 +20,16 @@ from replay import Replay
 
 @dataclass(frozen=True)
 class Frame:
+    """What must be shown at one instant of the replay.
+
+    Attributes:
+        base: The state being left (0 is the situation before turn 1).
+        progress: How far the drones are toward state ``base + 1``,
+            from 0 (not started) to 1 (arrived), already eased.
+        clock: Seconds since the window opened, for idle animations.
+        last: The last state of the replay.
+    """
+
     base: int
     progress: float
     clock: float
@@ -19,19 +37,44 @@ class Frame:
 
     @property
     def next(self) -> int:
+        """Return the state the drones are heading to.
+
+        Returns:
+            ``base + 1``, or ``base`` after the last turn.
+        """
         return min(self.base + 1, self.last)
 
     @property
     def shown(self) -> int:
+        """Return the turn whose numbers are displayed.
+
+        Returns:
+            The next state once the animation is half done, otherwise
+            the base state.
+        """
         return self.next if self.progress >= 0.5 else self.base
 
     @property
     def animating(self) -> bool:
+        """Tell whether drones are moving right now.
+
+        Returns:
+            True if the animation toward the next state has started.
+        """
         return self.progress > 0 and self.next != self.base
 
 
 @dataclass(frozen=True)
 class _Pose:
+    """Where and how a drone is drawn.
+
+    Attributes:
+        pos: The screen position of the drone center.
+        size: The sprite width in pixels.
+        flying: Whether the drone is on a connection.
+        color: The tint of the drone.
+    """
+
     pos: pygame.Vector2
     size: float
     flying: bool
@@ -40,6 +83,15 @@ class _Pose:
 
 @dataclass(frozen=True)
 class _LinkGeometry:
+    """Screen geometry of a connection.
+
+    Attributes:
+        start: Where the connection leaves the first planet.
+        end: Where the connection reaches the second planet.
+        direction: The unit vector from the first to the second zone.
+        width: The thickness of the band in pixels.
+    """
+
     start: pygame.Vector2
     end: pygame.Vector2
     direction: pygame.Vector2
@@ -47,14 +99,32 @@ class _LinkGeometry:
 
     @property
     def middle(self) -> pygame.Vector2:
+        """Return the center of the band.
+
+        Returns:
+            The screen position halfway along the connection.
+        """
         return (self.start + self.end) / 2
 
     @property
     def normal(self) -> pygame.Vector2:
+        """Return the unit vector perpendicular to the connection.
+
+        Returns:
+            A vector pointing toward the top of the screen.
+        """
         side = pygame.Vector2(-self.direction.y, self.direction.x)
         return side if side.y <= 0 else -side
 
     def corners(self, grow: float = 0.0) -> list[pygame.Vector2]:
+        """Return the four corners of the band.
+
+        Args:
+            grow: Extra pixels added around the band.
+
+        Returns:
+            The corners, in drawing order.
+        """
         side = pygame.Vector2(-self.direction.y, self.direction.x)
         half = side * (self.width / 2 + grow)
         return [self.start + half, self.end + half,
@@ -72,6 +142,14 @@ class SceneRenderer:
         self, graph: Graph, replay: Replay,
         assets: AssetLibrary, text: TextRenderer,
     ) -> None:
+        """Prepare the renderer.
+
+        Args:
+            graph: The map to draw.
+            replay: The timeline of the simulation.
+            assets: The loaded images.
+            text: The text renderer.
+        """
         self.viewport = Viewport()
         self._graph = graph
         self._replay = replay
@@ -93,6 +171,11 @@ class SceneRenderer:
         ] = {}
 
     def fit(self, size: tuple[int, int]) -> None:
+        """Place the camera so the whole map is visible.
+
+        Args:
+            size: The window size in pixels.
+        """
         width, height = size
         side = round(min(width * 0.2, 260) / 2)
         top = round(height * 0.13)
@@ -116,6 +199,12 @@ class SceneRenderer:
         self._poses.clear()
 
     def draw(self, surface: pygame.Surface, frame: Frame) -> None:
+        """Draw one frame.
+
+        Args:
+            surface: The surface to draw on.
+            frame: The instant to draw.
+        """
         size = surface.get_size()
 
         if self._static is None or self._static.get_size() != size:
@@ -130,6 +219,12 @@ class SceneRenderer:
         self._draw_drones(surface, frame)
 
     def _closest_pair(self) -> float:
+        """Measure the smallest distance between two linked planets.
+
+        Returns:
+            The distance in pixels, a default value if the map has
+            fewer than two zones.
+        """
         pairs = [(c.zone_a, c.zone_b) for c in self._graph.connections]
 
         if not pairs:
@@ -146,6 +241,14 @@ class SceneRenderer:
         return min(gaps) if gaps else 200.0
 
     def _choose_labels(self) -> tuple[set[Zone], set[Zone]]:
+        """Pick the zones whose name can be written without overlap.
+
+        Start and end zones come first, then the others in map order.
+        Zooming in makes room for more names.
+
+        Returns:
+            The zones that get a label.
+        """
         ordered = sorted(
             self._zones, key=lambda z: z.role == ZoneRole.REGULAR)
         planets = {z: self._planet_box(z) for z in self._zones}
@@ -202,9 +305,26 @@ class SceneRenderer:
 
     @staticmethod
     def _zone_title(zone: Zone) -> str:
+        """Format the name of a zone for display.
+
+        Args:
+            zone: The zone.
+
+        Returns:
+            The name in uppercase, underscores replaced by spaces.
+        """
         return zone.name.replace("_", " ").upper()
 
     def _zone_radius(self, zone: Zone) -> float:
+        """Return the planet radius of a zone.
+
+        Args:
+            zone: The zone to measure.
+
+        Returns:
+            The radius in pixels: start and end are bigger, blocked
+            zones are smaller.
+        """
         if zone.role != ZoneRole.REGULAR:
             return self._radius * 1.25
 
@@ -214,6 +334,14 @@ class SceneRenderer:
         return self._radius
 
     def _link_geometry(self, link: Connection) -> _LinkGeometry:
+        """Compute where a connection is drawn.
+
+        Args:
+            link: The connection.
+
+        Returns:
+            Its screen geometry, trimmed so it stops at the planets.
+        """
         a, b = link.zone_a, link.zone_b
         origin, target = self._centers[a], self._centers[b]
         offset = target - origin
@@ -228,6 +356,14 @@ class SceneRenderer:
         return _LinkGeometry(start, end, direction, width)
 
     def _render_static(self, size: tuple[int, int]) -> pygame.Surface:
+        """Draw everything that does not depend on the turn.
+
+        Args:
+            size: The window size in pixels.
+
+        Returns:
+            The finished decor.
+        """
         decor = self._assets.background(size).copy()
         under = pygame.Surface(size, pygame.SRCALPHA)
         self._draw_radar(under)
@@ -254,6 +390,11 @@ class SceneRenderer:
         return decor
 
     def _draw_radar(self, layer: pygame.Surface) -> None:
+        """Draw the faint cross lines and rings around start and end.
+
+        Args:
+            layer: A transparent layer.
+        """
         width, height = layer.get_size()
         line: tuple[int, int, int, int] = (150, 190, 220, 22)
 
@@ -272,6 +413,12 @@ class SceneRenderer:
     def _draw_band(
         self, layer: pygame.Surface, geometry: _LinkGeometry
     ) -> None:
+        """Draw the translucent tube of one connection.
+
+        Args:
+            layer: A transparent layer.
+            geometry: The connection geometry.
+        """
         if geometry.start.distance_to(geometry.end) < 2:
             return
 
@@ -282,6 +429,12 @@ class SceneRenderer:
         pygame.draw.line(layer, edge, corners[3], corners[2], 2)
 
     def _draw_planet(self, surface: pygame.Surface, zone: Zone) -> None:
+        """Draw the halo and the tinted sphere of a zone.
+
+        Args:
+            surface: The surface to draw on.
+            zone: The zone to draw.
+        """
         center = self._centers[zone]
         radius = self._zone_radius(zone)
         color = self._palette.color_of(zone)
@@ -295,6 +448,12 @@ class SceneRenderer:
         surface.blit(sphere, sphere.get_rect(center=center))
 
     def _draw_rings(self, layer: pygame.Surface, zone: Zone) -> None:
+        """Draw the colored rings that give each zone its identity.
+
+        Args:
+            layer: A transparent layer.
+            zone: The zone to draw.
+        """
         center = self._centers[zone]
         radius = self._zone_radius(zone)
         color = self._palette.color_of(zone)
@@ -327,6 +486,14 @@ class SceneRenderer:
         layer: pygame.Surface, center: pygame.Vector2, radius: float,
         color: tuple[int, int, int, int],
     ) -> None:
+        """Draw a circle made of short arcs.
+
+        Args:
+            layer: A transparent layer.
+            center: The circle center.
+            radius: The circle radius.
+            color: The RGBA color.
+        """
         box = pygame.Rect(0, 0, radius * 2, radius * 2)
         box.center = (round(center.x), round(center.y))
         dashes = 18

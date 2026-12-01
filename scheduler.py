@@ -176,6 +176,12 @@ class Scheduler:
             SchedulingError: If the end cannot be reached or if the plan
                 is refused by the Simulation.
         """
+        if not self._start.is_passable():
+            raise SchedulingError("The start zone is blocked")
+
+        if not self._is_reachable():
+            raise SchedulingError("The end zone cannot be reached")
+
         shortest = self._shortest_turns()
 
         if shortest is None:
@@ -227,6 +233,23 @@ class Scheduler:
                     target.zone_type == ZoneType.PRIORITY))
 
         return options
+
+    def _is_reachable(self) -> bool:
+        """Check whether a path leads from the start to the end.
+
+        Returns:
+            True if the end zone can be reached.
+        """
+        seen = {self._start}
+        stack = [self._start]
+
+        while stack:
+            for option in self._options[stack.pop()]:
+                if option.target not in seen:
+                    seen.add(option.target)
+                    stack.append(option.target)
+
+        return self._end in seen
 
     def _shortest_turns(self) -> int | None:
         """Compute the turns needed by one drone alone.

@@ -1,23 +1,37 @@
+"""Application entry point for parsing, scheduling and simulation."""
+
 import os
 import sys
+import argparse
 from pathlib import Path
+from typing import Any
 
-from config_parse import ParsingError, MapParser
+from map_parser import ParsingError, MapParser
 from graph import Graph
 from scheduler import Scheduler, SchedulingError
 from simulation import Simulation
 
 
 class Application:
+    """Manages the application execution."""
+
     DEFAULT_MAP = "maps/easy/01_linear_path.txt"
 
     def __init__(self, argv: list[str]) -> None:
-        args = [a for a in argv[1:] if not a.startswith("--")]
-        self._map_path = args[0] if args else self.DEFAULT_MAP
-        self._show_info = "--info" in argv
-        self.visualize_enabled = "--visualize" in argv
+        """Initialize the application arguments.
 
-    def run(self) -> int:
+        Args:
+            argv: Command-line arguments.
+        """
+        parser = argparse.ArgumentParser(description="Run a map simulation.")
+        parser.add_argument("map_path", nargs="?", default=self.DEFAULT_MAP)
+        parser.add_argument("--visualize", action="store_true")
+        args = parser.parse_args(argv[1:])
+        self._map_path: str = args.map_path
+        self.visualize_enabled: bool = args.visualize
+
+    def run(self) -> Any:
+        """Run the map parsing, scheduling and simulation."""
         try:
             graph = MapParser().parse(self._map_path)
         except FileNotFoundError:
@@ -26,9 +40,6 @@ class Application:
             return self._fail(f"Cannot read '{self._map_path}': {e.strerror}")
         except ParsingError as e:
             return self._fail(str(e))
-
-        if self._show_info:
-            self._print_summary(graph)
 
         try:
             simulation = Scheduler(graph).solve()
@@ -45,16 +56,25 @@ class Application:
 
         return 0
 
-    def _run_visualizer(self, graph: Graph, simulation: Simulation) -> int:
+    def _run_visualizer(self, graph: Graph, simulation: Simulation) -> Any:
+        """Run the simulation visualizer.
+
+        Args:
+            graph: The parsed map.
+            simulation: The scheduled simulation.
+
+        Returns:
+            The application exit code.
+        """
         os.environ["PYGAME_HIDE_SUPPORT_PROMPT"] = "1"
         try:
             from visual_utils import VisualError
             from replay import Replay, ReplayError
             from visualizer import Visualizer
         except ImportError as e:
-            return self._report_error(f"Cannot load the visualizer: {e}")
+            return self._fail(f"Cannot load the visualizer: {e}")
 
-        print("Visualizer running...", file=sys.stderr)
+        print("\nVisualizer running...\n", file=sys.stderr)
 
         try:
             replay = Replay(graph, simulation.history)
@@ -66,37 +86,21 @@ class Application:
 
     @staticmethod
     def _fail(message: str) -> int:
+        """Display an error message.
+
+        Args:
+            message: The error to display.
+
+        Returns:
+            The error exit code.
+        """
         print(f"Error: {message}", file=sys.stderr)
         return 1
 
-    def _print_summary(self, graph: Graph) -> None:
-        assert graph.start is not None and graph.end is not None
-
-        print(f"Map    : {self._map_path}")
-        print(f"Drones : {graph.nb_drones}")
-        print(f"Start  : {graph.start.name}")
-        print(f"End    : {graph.end.name}")
-
-        print(f"\nZones ({len(graph.zones)}) :")
-        for z in graph.zones.values():
-            print(
-                f"  {z.name:16} ({z.x:>2},{z.y:>2})  {z.role.value:8} "
-                f"{z.zone_type.value:11} max_drones={z.max_drones}  "
-                f"color={z.color}"
-            )
-
-        print(f"\nConnexions ({len(graph.connections)}) :")
-        for c in graph.connections:
-            print(
-                f"  {c.zone_a.name} <-> {c.zone_b.name}  "
-                f"(capacite={c.max_link_capacity})"
-            )
-
-        print("\nVoisins :")
-        for z in graph.zones.values():
-            names = [n.name for n in graph.neighbors(z)]
-            print(f"  {z.name:16} -> {', '.join(names)}")
-
 
 if __name__ == "__main__":
-    sys.exit(Application(sys.argv).run())
+    try:
+        sys.exit(Application(sys.argv).run())
+    except KeyboardInterrupt:
+        print("\nInterrupted.", file=sys.stderr)
+        sys.exit(130)

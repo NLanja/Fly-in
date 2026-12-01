@@ -25,4 +25,4 @@ lint-strict:
 	uv run flake8 --exclude=".venv" .
 	uv run mypy --strict .
 
-.PHONY: all install run visualize debug clean lint lint-strict
+.PHONY: all install run gui debug clean lint lint-strict

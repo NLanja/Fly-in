@@ -1,3 +1,11 @@
+"""Small building blocks used by the graphical interface.
+
+This module groups everything that is not specific to drones: colors,
+text rendering with letter spacing, loading and tinting of the image
+assets, and the camera that maps map coordinates to screen pixels.
+"""
+
+
 import math
 from pathlib import Path
 import pygame
@@ -16,6 +24,16 @@ class VisualError(Exception):
 
 
 def mix(first: Color, second: Color, ratio: float) -> Color:
+    """Blend two colors.
+
+    Args:
+        first: The color obtained when ratio is 0.
+        second: The color obtained when ratio is 1.
+        ratio: The blend factor, between 0 and 1.
+
+    Returns:
+        The blended color.
+    """
     ratio = max(0.0, min(1.0, ratio))
     return (
         round(first[0] + (second[0] - first[0]) * ratio),
@@ -25,6 +43,15 @@ def mix(first: Color, second: Color, ratio: float) -> Color:
 
 
 def scale_color(color: Color, factor: float) -> Color:
+    """Brighten or darken a color.
+
+    Args:
+        color: The color to change.
+        factor: Values under 1 darken it, values over 1 brighten it.
+
+    Returns:
+        The new color, clamped to the valid range.
+    """
     return (
         max(0, min(255, round(color[0] * factor))),
         max(0, min(255, round(color[1] * factor))),
@@ -33,6 +60,15 @@ def scale_color(color: Color, factor: float) -> Color:
 
 
 def quantize(color: Color, step: int = 12) -> Color:
+    """Round a color so similar colors share one cache entry.
+
+    Args:
+        color: The color to round.
+        step: The size of the rounding step.
+
+    Returns:
+        The rounded color.
+    """
     return (
         min(255, round(color[0] / step) * step),
         min(255, round(color[1] / step) * step),
@@ -41,6 +77,8 @@ def quantize(color: Color, step: int = 12) -> Color:
 
 
 class ZonePalette:
+    """Selects zone colors based on map data and defaults."""
+
     _BY_TYPE: dict[ZoneType, Color] = {
         ZoneType.NORMAL: (112, 168, 236),
         ZoneType.PRIORITY: (72, 212, 255),
@@ -51,6 +89,14 @@ class ZonePalette:
     _END: Color = (238, 70, 70)
 
     def color_of(self, zone: Zone) -> Color:
+        """Return the display color of a zone.
+
+        Args:
+            zone: The zone to color.
+
+        Returns:
+            An RGB color.
+        """
         color = self._parse(zone.color)
 
         if color is None:
@@ -68,6 +114,14 @@ class ZonePalette:
 
     @staticmethod
     def _parse(name: str | None) -> Color | None:
+        """Convert a color word from the map file into RGB.
+
+        Args:
+            name: A color name such as ``red``, or None.
+
+        Returns:
+            The RGB color, or None if the name is missing or unknown.
+        """
         if not name or name.lower() == "none":
             return None
 
@@ -102,7 +156,18 @@ class TextRenderer:
         spacing: float = 1.5,
         alpha: int = 255,
     ) -> pygame.Surface:
+        """Render a line of text.
 
+        Args:
+            text: The text to draw.
+            size: The font height in pixels.
+            color: The text color.
+            spacing: Extra pixels added between letters.
+            alpha: The opacity, from 0 to 255.
+
+        Returns:
+            A transparent surface holding the text.
+        """
         key = (text, size, color, spacing, alpha)
         cached = self._cache.get(key)
 
@@ -138,6 +203,17 @@ class TextRenderer:
         self, text: str, size: int, color: Color, angle: float,
         backdrop: bool = False,
     ) -> pygame.Surface:
+        """Render a line of text turned by an angle.
+
+        Args:
+            text: The text to draw.
+            size: The font height in pixels.
+            color: The text color.
+            angle: The counter-clockwise angle in degrees.
+
+        Returns:
+            A transparent surface holding the turned text.
+        """
         key = (text, size, color, round(angle), backdrop)
         cached = self._rotated.get(key)
 
@@ -165,6 +241,14 @@ class TextRenderer:
         return surface
 
     def _font(self, size: int) -> pygame.font.Font:
+        """Return the font for a given size, loading it once.
+
+        Args:
+            size: The font height in pixels.
+
+        Returns:
+            The font object.
+        """
         font = self._fonts.get(size)
 
         if font is None:
@@ -175,6 +259,8 @@ class TextRenderer:
 
 
 class AssetLibrary:
+    """Loads and tints images from the assets folder."""
+
     _CACHE_LIMIT = 500
     _FILES = {
         "planet": "planet.png",
@@ -186,6 +272,14 @@ class AssetLibrary:
     _VEIL = 105
 
     def __init__(self, directory: Path) -> None:
+        """Load and convert all images.
+
+        Args:
+            directory: Folder containing the images.
+
+        Raises:
+            GuiError: If an image cannot be loaded.
+        """
         self._originals: dict[str, pygame.Surface] = {}
 
         for name, filename in self._FILES.items():
@@ -197,6 +291,14 @@ class AssetLibrary:
         self._cover_cache: dict[tuple[int, int], pygame.Surface] = {}
 
     def background(self, size: tuple[int, int]) -> pygame.Surface:
+        """Return the background scaled to cover a window.
+
+        Args:
+            size: The window size in pixels.
+
+        Returns:
+            A surface of exactly that size.
+        """
         cached = self._cover_cache.get(size)
 
         if cached is not None:
@@ -218,6 +320,16 @@ class AssetLibrary:
         return cover
 
     def tinted(self, name: str, color: Color, size: int) -> pygame.Surface:
+        """Return an image resized to a square and multiplied by a color.
+
+        Args:
+            name: ``planet``, ``drone`` or ``drone_moving``.
+            color: The color to apply.
+            size: The width and height in pixels.
+
+        Returns:
+            The tinted image.
+        """
         size = max(2, size)
         key = (name, color, size)
         cached = self._tint_cache.get(key)
@@ -239,6 +351,16 @@ class AssetLibrary:
     def glow(
         self, color: Color, radius: int, strength: int = 120
     ) -> pygame.Surface:
+        """Return a soft round halo.
+
+        Args:
+            color: The halo color.
+            radius: The halo radius in pixels.
+            strength: The opacity at the center, from 0 to 255.
+
+        Returns:
+            A transparent surface that fades out from the center.
+        """
         radius = max(4, round(radius / 3) * 3)
         key = (color, radius, strength)
         cached = self._glow_cache.get(key)
@@ -262,6 +384,18 @@ class AssetLibrary:
 
     @staticmethod
     def _load(path: Path, alpha: bool) -> pygame.Surface:
+        """Read one image file.
+
+        Args:
+            path: The file to read.
+            alpha: Whether the image has transparency.
+
+        Returns:
+            The image, converted for fast drawing.
+
+        Raises:
+            GuiError: If the file is missing or unreadable.
+        """
         try:
             image = pygame.image.load(str(path))
         except (FileNotFoundError, pygame.error) as exc:
@@ -270,6 +404,14 @@ class AssetLibrary:
         return image.convert_alpha() if alpha else image.convert()
 
     def _load_background(self, path: Path) -> pygame.Surface:
+        """Read the large background and shrink it once.
+
+        Args:
+            path: The background file.
+
+        Returns:
+            The background at a reasonable resolution.
+        """
         image = self._load(path, False)
         width = min(self._BACKGROUND_WIDTH, image.get_width())
         height = round(image.get_height() * width / image.get_width())
@@ -277,6 +419,15 @@ class AssetLibrary:
 
 
 class Viewport:
+    """Camera converting map coordinates to screen pixels.
+
+    The map y axis points up, the screen y axis points down.
+
+    Attributes:
+        scale: The number of pixels for one map unit.
+        origin: The screen position of the map point (0, 0).
+    """
+
     MIN_SCALE = 4.0
     MAX_SCALE = 900.0
 
@@ -290,6 +441,12 @@ class Viewport:
         zones: list[Zone],
         area: pygame.Rect,
     ) -> None:
+        """Place the camera so every zone is visible inside an area.
+
+        Args:
+            zones: The zones to show.
+            area: The screen rectangle to fill.
+        """
         xs = [z.x for z in zones]
         ys = [z.y for z in zones]
         span_x = max(xs) - min(xs)
@@ -311,11 +468,26 @@ class Viewport:
             area.centery + middle_y * self.scale)
 
     def to_screen(self, x: float, y: float) -> pygame.Vector2:
+        """Convert a map position to a screen position.
+
+        Args:
+            x: The map abscissa.
+            y: The map ordinate.
+
+        Returns:
+            The position in pixels.
+        """
         return pygame.Vector2(
             self.origin.x + x * self.scale,
             self.origin.y - y * self.scale)
 
     def zoom_at(self, anchor: pygame.Vector2, factor: float) -> None:
+        """Zoom while keeping the point under the cursor fixed.
+
+        Args:
+            anchor: The screen position that must not move.
+            factor: The zoom multiplier.
+        """
         new_scale = max(
             self.MIN_SCALE, min(self.MAX_SCALE, self.scale * factor))
         real = new_scale / self.scale

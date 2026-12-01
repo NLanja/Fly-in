@@ -1,3 +1,11 @@
+"""Graphical interface that replays a simulation in a window.
+
+The window shows the network of zones, the connections with their live
+capacity, and the drones flying from turn to turn. The user can pause,
+change the speed, step through the turns, zoom and move the camera.
+"""
+
+
 import math
 import time
 from pathlib import Path
