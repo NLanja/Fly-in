@@ -1,241 +1,328 @@
-"""Finds routes between zones of the drone map.
+"""Finds the fastest route of a drone through space and time.
 
-This module provides a Dijkstra search that takes movement costs and
-priority zones into account, and Yen's algorithm to obtain several
-distinct routes so that drones can be spread over multiple paths.
+The map is explored with a Dijkstra search over states (zone, turn).
+Because the turn is part of the state, the search handles waiting,
+the 2-turn cost of restricted zones, and the zone and connection
+capacities already reserved by previously planned drones.
 """
 
-
 import heapq
+import random
 from dataclasses import dataclass
 from itertools import count
 
-from graph import Graph, Zone, ZoneType
+from graph import Connection, Graph, Zone, ZoneRole, ZoneType
 
 
 @dataclass(frozen=True)
-class Path:
-    """Represent a route through the map.
-
-    Paths are ordered by cost: fewer turns first, then more priority
-    zones crossed.
+class Option:
+    """A static way of leaving a zone.
 
     Attributes:
-        zones: The ordered zones of the route, start and end included.
-        turns: The number of turns needed to follow the route alone.
-        priority_count: The number of priority zones entered.
+        target: The zone reached.
+        connection: The connection used.
+        duration: The number of turns of the trip.
+        is_priority: Whether the target is a priority zone.
     """
 
-    zones: tuple[Zone, ...]
-    turns: int
-    priority_count: int
-
-    @property
-    def cost(self) -> tuple[int, int]:
-        """Return the comparable cost of the path.
-
-        Returns:
-            A tuple (turns, -priority_count).
-        """
-        return (self.turns, -self.priority_count)
-
-    def __len__(self) -> int:
-        """Return the number of zones in the path.
-
-        Returns:
-            The number of zones, start and end included.
-        """
-        return len(self.zones)
-
-    @staticmethod
-    def from_zones(zones: tuple[Zone, ...]) -> "Path":
-        """Build a path and compute its cost from a sequence of zones.
-
-        Args:
-            zones: The ordered zones of the route.
-
-        Returns:
-            The corresponding Path.
-        """
-        turns = 0
-        priority = 0
-
-        for zone in zones[1:]:
-            turns += zone.movement_cost()
-            if zone.zone_type == ZoneType.PRIORITY:
-                priority += 1
-
-        return Path(zones=zones, turns=turns, priority_count=priority)
+    target: Zone
+    connection: Connection
+    duration: int
+    is_priority: bool
 
 
-class Pathfinder:
-    """Search routes in a graph without any external graph library.
+@dataclass(frozen=True)
+class Hop:
+    """One step of a drone plan.
 
     Attributes:
-        graph: The graph to explore.
+        time: The turn at the end of which the drone is on the source.
+        source: The zone left.
+        target: The zone reached.
+        duration: The number of turns taken by the step.
+        connection: The connection used, None when waiting.
+    """
+
+    time: int
+    source: Zone
+    target: Zone
+    duration: int
+    connection: Connection | None
+
+
+@dataclass(frozen=True)
+class Weights:
+    """Tie-break preferences between routes arriving at the same turn.
+
+    Attributes:
+        priority: Bonus for each priority zone entered.
+        wait: Penalty for each turn spent waiting outside the start.
+        jitter: Amplitude of the random noise added to each step.
+        move: Travel penalty, kept above other weights to prefer waiting
+            over unnecessary detours.
+    """
+
+    priority: float
+    wait: float
+    jitter: float
+    move: float = 2.0
+
+
+class Reservations:
+    """Remember which zones and connections are used at each turn."""
+
+    def __init__(self) -> None:
+        """Create empty reservations."""
+        self._zones: dict[tuple[Zone, int], int] = {}
+        self._links: dict[tuple[Connection, int], int] = {}
+
+    def zone_free(self, zone: Zone, turn: int) -> bool:
+        """Check whether one more drone fits in a zone at a turn.
+
+        Args:
+            zone: The zone to check.
+            turn: The turn at the end of which the drone would be there.
+
+        returns:
+            True if there is room. Start and end have no limit.
+        """
+        if zone.role in (ZoneRole.START, ZoneRole.END):
+            return True
+
+        return self._zones.get((zone, turn), 0) < zone.max_drones
+
+    def link_free(self, connection: Connection, turn: int) -> bool:
+        """Check whether one more drone can use a connection at a turn.
+
+        Args:
+            connection: The connection to check.
+            turn: The turn during which the drone would be on it.
+
+        Returns:
+            True if the connection has room.
+        """
+        used = self._links.get((connection, turn), 0)
+        return used < connection.max_link_capacity
+
+    def commit(self, hops: list[Hop]) -> None:
+        """Reserve everything used by a planned drone.
+
+        Args:
+            hops: The steps of the drone plan.
+        """
+        for hop in hops:
+            key = (hop.target, hop.time + hop.duration)
+            self._zones[key] = self._zones.get(key, 0) + 1
+
+            if hop.connection is not None:
+                for delta in range(1, hop.duration + 1):
+                    link = (hop.connection, hop.time + delta)
+                    self._links[link] = self._links.get(link, 0) + 1
+
+
+class SpaceTimePathfinder:
+    """Search the fastest route of one drone in space and time.
+
+    No external graph library is used. Routes of several drones are
+    obtained by calling find_route repeatedly while committing each
+    plan in the same Reservations object.
+
+    Attributes:
+        graph: The map to explore.
     """
 
     def __init__(self, graph: Graph) -> None:
-        """Initialize the pathfinder.
-
-        Attributes:
-            graph: The graph to explore.
-        """
-        self.graph = graph
-
-    def shortest_path(
-        self,
-        source: Zone,
-        target: Zone,
-        banned_zones: frozenset[Zone] = frozenset(),
-        banned_edges: frozenset[tuple[Zone, Zone]] = frozenset(),
-    ) -> Path | None:
-        """Find the cheapest path between two zones using Dijkstra.
-
-        The cost is the number of turns. On equal turns, the path that
-        crosses the most priority zones wins. Blocked zones are never
-        entered.
+        """Prepare the pathfinder.
 
         Args:
-            source: The zone to leave.
-            target: The zone to reach.
-            banned_zones: Zones that must not be entered.
-            banned_edges: Directed moves (from, to) that are forbidden.
+            graph: The map to explore.
+
+        Raises:
+            ValueError: If the map has no start or end zone.
+        """
+        if graph.start is None or graph.end is None:
+            raise ValueError("The map needs a start and an end zone")
+
+        self.graph = graph
+        self._start: Zone = graph.start
+        self._end: Zone = graph.end
+        self._options: dict[Zone, list[Option]] = {
+            zone: self._build_options(zone) for zone in graph.zones.values()
+        }
+
+    def _build_options(self, zone: Zone) -> list[Option]:
+        """List the static moves available from a zone.
+
+        Args:
+            zone: The zone to leave.
 
         Returns:
-            The best path, or None if the target is unreachable.
+            The moves toward every non blocked neighbour.
         """
-        best: dict[Zone, tuple[int, int]] = {source: (0, 0)}
-        parent: dict[Zone, Zone] = {}
+        options: list[Option] = []
+
+        for connection in self.graph.connections_of(zone):
+            target = connection.other_end(zone)
+
+            if target.is_passable():
+                options.append(Option(
+                    target, connection, target.movement_cost(),
+                    target.zone_type == ZoneType.PRIORITY))
+
+        return options
+
+    def is_reachable(self) -> bool:
+        """Check whether a path leads from the start to the end.
+
+        Returns:
+            True if the end zone can be reached.
+        """
+        seen = {self._start}
+        stack = [self._start]
+
+        while stack:
+            for option in self._options[stack.pop()]:
+                if option.target not in seen:
+                    seen.add(option.target)
+                    stack.append(option.target)
+
+        return self._end in seen
+
+    def shortest_turns(self) -> int | None:
+        """Compute the turns needed by one drone alone.
+
+        Returns:
+            The number of turns, or None if the end is unreachable.
+        """
+        plan = self.find_route(Reservations(), 10 ** 9,
+                               Weights(0.0, 0.0, 0.0), None)
+        return None if plan is None else self.arrival(plan)
+
+    def find_route(
+        self,
+        reservations: Reservations,
+        cutoff: int,
+        weights: Weights,
+        rng: random.Random | None,
+    ) -> list[Hop] | None:
+        """Find the plan of one drone arriving as early as possible.
+
+        This is a Dijkstra over states. The turn is the main cost,
+        and the weights only break ties between equal arrivals.
+
+        Args:
+            reservations: What earlier drones already use.
+            cutoff: The drone must arrive strictly before this turn.
+            weights: The tie-break preferences.
+            rng: The random generator, None for no noise.
+
+        Returns:
+            The steps of the plan, or None if it cannot arrive in time.
+        """
         tie = count()
-        heap: list[tuple[int, int, int, Zone]] = [(0, 0, next(tie), source)]
-        done: set[Zone] = set()
+        heap: list[tuple[int, float, int, Zone]] = [
+            (0, 0.0, next(tie), self._start)]
+        best: dict[tuple[Zone, int], float] = {(self._start, 0): 0.0}
+        parent: dict[tuple[Zone, int], tuple[Zone, int]] = {}
+        done: set[tuple[Zone, int]] = set()
+
+        def noise() -> float:
+            if rng is None or weights.jitter == 0.0:
+                return 0.0
+            return rng.random() * weights.jitter
+
+        def relax(
+            origin: tuple[Zone, int], target: Zone, arrival: int,
+            score: float,
+        ) -> None:
+            state = (target, arrival)
+
+            if score < best.get(state, float("inf")):
+                best[state] = score
+                parent[state] = origin
+                heapq.heappush(heap, (arrival, score, next(tie), target))
 
         while heap:
-            turns, bonus, _, zone = heapq.heappop(heap)
+            now, score, _, zone = heapq.heappop(heap)
+            state = (zone, now)
 
-            if zone in done:
+            if state in done:
                 continue
-            done.add(zone)
 
-            if zone is target:
-                return Path.from_zones(self._rebuild(parent, source, target))
+            done.add(state)
 
-            for connection in self.graph.connections_of(zone):
-                nxt = connection.other_end(zone)
+            if zone is self._end:
+                return self._rebuild(parent, state)
 
-                if (
-                    nxt in done
-                    or not nxt.is_passable()
-                    or nxt in banned_zones
-                    or (zone, nxt) in banned_edges
+            if now + 1 >= cutoff:
+                continue
+
+            if reservations.zone_free(zone, now + 1):
+                penalty = 0.0 if zone is self._start else weights.wait
+                relax(state, zone, now + 1, score + penalty + noise())
+
+            for option in self._options[zone]:
+                arrival = now + option.duration
+
+                if arrival >= cutoff:
+                    continue
+
+                if not reservations.zone_free(option.target, arrival):
+                    continue
+
+                if not all(
+                    reservations.link_free(option.connection, now + delta)
+                    for delta in range(1, option.duration + 1)
                 ):
                     continue
 
-                new_turns = turns + nxt.movement_cost()
-                new_bonus = bonus - (
-                    1 if nxt.zone_type == ZoneType.PRIORITY else 0
-                )
-
-                if (new_turns, new_bonus) < best.get(nxt, (new_turns + 1, 0)):
-                    best[nxt] = (new_turns, new_bonus)
-                    parent[nxt] = zone
-                    heapq.heappush(
-                        heap, (new_turns, new_bonus, next(tie), nxt))
+                bonus = weights.priority if option.is_priority else 0.0
+                travel = weights.move * option.duration
+                relax(state, option.target, arrival,
+                      score + travel - bonus + noise())
 
         return None
 
-    def find_paths(self, k: int) -> list[Path]:
-        """Find up to k distinct loopless paths from start to end.
-
-        Uses Yen's algorithm. Paths are returned from best to worst.
-
-        Returns:
-            A list of at most k paths (empty if the end is unreachable).
-        """
-        start, end = self.graph.start, self.graph.end
-
-        if start is None or end is None or k < 1:
-            return []
-
-        first = self.shortest_path(start, end)
-
-        if first is None:
-            return []
-
-        accepted: list[Path] = [first]
-        candidates: list[Path] = []
-
-        while len(accepted) < k:
-            self._add_candidates(accepted[-1], accepted, candidates, end)
-
-            if not candidates:
-                break
-
-            best = min(candidates, key=lambda p: p.cost)
-            candidates.remove(best)
-            accepted.append(best)
-
-        return accepted
-
-    def _add_candidates(
+    def _rebuild(
         self,
-        previous: Path,
-        accepted: list[Path],
-        candidates: list[Path],
-        end: Zone,
-    ) -> None:
-        """Generate Yen's spur paths deviating from the last accepted path.
+        parent: dict[tuple[Zone, int], tuple[Zone, int]],
+        last: tuple[Zone, int],
+    ) -> list[Hop]:
+        """Rebuild the steps of a plan from the parent links.
 
         Args:
-            previous: The last accepted path.
-            accepted: All the paths accepted so far.
-            candidates: The pool of candidate paths, updated in place.
-            end: The destination zone.
+            parent: Maps each state to the state it was reached from.
+            last: The final state (end zone).
+
+        Returns:
+            The steps of the plan, in order.
         """
-        for i in range(len(previous.zones) - 1):
-            spur = previous.zones[i]
-            root = previous.zones[:i + 1]
+        hops: list[Hop] = []
+        state = last
 
-            banned_edges = frozenset(
-                (p.zones[i], p.zones[i + 1])
-                for p in accepted
-                if len(p.zones) > i + 1 and p.zones[:i + 1] == root
-            )
-            spur_path = self.shortest_path(
-                spur, end,
-                banned_zones=frozenset(root[:-1]),
-                banned_edges=banned_edges,
-            )
+        while state in parent:
+            origin = parent[state]
+            source, begin = origin
+            target, finish = state
+            connection = (
+                None if source is target
+                else self.graph.get_connection(source, target))
+            hops.append(
+                Hop(begin, source, target, finish - begin, connection))
+            state = origin
 
-            if spur_path is None:
-                continue
-
-            candidate = Path.from_zones(root[:-1] + spur_path.zones)
-
-            if all(
-                candidate.zones != p.zones for p in accepted + candidates
-            ):
-                candidates.append(candidate)
+        hops.reverse()
+        return hops
 
     @staticmethod
-    def _rebuild(
-        parent: dict[Zone, Zone], source: Zone, target: Zone
-    ) -> tuple[Zone, ...]:
-        """Rebuild the route from the parent links.
+    def arrival(hops: list[Hop]) -> int:
+        """Return the turn at which a planned drone reaches the end.
 
         Args:
-            parent: Maps each zone to the zone it was reached from.
-            source: The first zone of the route.
-            target: The last zone of the route.
+            hops: The steps of the drone plan.
 
         Returns:
-            The ordered zones from source to target.
+            The arrival turn.
         """
-        zones = [target]
-
-        while zones[-1] is not source:
-            zones.append(parent[zones[-1]])
-
-        zones.reverse()
-        return tuple(zones)
+        last = hops[-1]
+        return last.time + last.duration
