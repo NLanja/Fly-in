@@ -258,6 +258,7 @@ class Graph:
         self.zones: dict[str, Zone] = {}
         self.connections: list[Connection] = []
         self._adjacency: dict[Zone, list[Connection]] = {}
+        self._links: set[frozenset[str]] = set()
         self.start: Zone | None = None
         self.end: Zone | None = None
         self.nb_drones: int = 0
@@ -304,15 +305,15 @@ class Graph:
             ValueError: If a connection between the same two zones
                 already exists.
         """
-        for existing in self.connections:
-            if {existing.zone_a.name, existing.zone_b.name} == {
-                connection.zone_a.name,
-                connection.zone_b.name,
-            }:
-                raise ValueError(
-                    "Duplicate connection between "
-                    f"{connection.zone_a.name} and {connection.zone_b.name}"
-                )
+        key = frozenset((connection.zone_a.name, connection.zone_b.name))
+
+        if key in self._links:
+            raise ValueError(
+                "Duplicate connection between "
+                f"{connection.zone_a.name} and {connection.zone_b.name}"
+            )
+
+        self._links.add(key)
         self.connections.append(connection)
         self._adjacency[connection.zone_a].append(connection)
         self._adjacency[connection.zone_b].append(connection)

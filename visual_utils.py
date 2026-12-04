@@ -263,11 +263,11 @@ class AssetLibrary:
 
     _CACHE_LIMIT = 500
     _FILES = {
-        "planet": "planet.png",
-        "drone": "drone.png",
-        "drone_moving": "drone_moving.png"
+        "planet": "img_planet.png",
+        "drone": "img_drone.png",
+        "drone_moving": "img_drone_moving.png"
     }
-    _BACKGROUND = "background_light.webp"
+    _BACKGROUND = "img_bg.webp"
     _BACKGROUND_WIDTH = 2560
     _VEIL = 105
 

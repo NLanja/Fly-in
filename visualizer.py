@@ -363,13 +363,12 @@ class Visualizer:
             graph: The simulated map.
             replay: The timeline of the simulation.
             title: The name of the map, shown in the window.
-            assets_dir: The folder holding the images. Defaults to the
-                ``assets`` folder next to this file.
+            assets_dir: The folder holding the images.
         """
         self._graph = graph
         self._replay = replay
         self._title = title
-        self._assets_dir = assets_dir or Path(__file__).parent / "assets"
+        self._assets_dir = assets_dir or Path(__file__).parent
         self.playback = Playback(replay.total_turns)
         self._screen: pygame.Surface | None = None
         self._scene: SceneRenderer | None = None

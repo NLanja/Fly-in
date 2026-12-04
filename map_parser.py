@@ -42,12 +42,10 @@ class MapParser:
     Attributes:
         ZONE_KEYS: The allowed attributes for zone definitions.
         CONNECTION_KEYS: The allowed attributes for connection definitions.
-        MAX_DRONES: Safety limit on nb_drones.
     """
 
     ZONE_KEYS = frozenset({"zone", "color", "max_drones"})
     CONNECTION_KEYS = frozenset({"max_link_capacity"})
-    MAX_DRONES = 1_000
 
     def __init__(self) -> None:
         """Initialize the map parser with an empty state."""
@@ -57,7 +55,6 @@ class MapParser:
         """Reset the parser state before reading a new file."""
         self._graph = Graph()
         self._nb_drones_set = False
-        self._coordinates: dict[tuple[int, int], str] = {}
 
     def parse(self, filepath: str) -> Graph:
         """Parse a configuration file and build the corresponding graph.
@@ -129,33 +126,21 @@ class MapParser:
             line_number: The line number.
 
         Raises:
-            ParsingError: If the value is invalid, above MAX_DRONES
-                or already defined.
+            ParsingError: If the value is not a positive integer or
+                if nb_drones is already defined.
         """
         if self._nb_drones_set:
             raise ParsingError(line_number, "nb_drones defined more than once")
 
         _, _, value = line.partition(":")
         value = value.strip()
-        too_large = ParsingError(
-            line_number,
-            f"nb_drones is too large (maximum is {self.MAX_DRONES})"
-        )
-
-        if (
-            value.isascii() and value.isdigit()
-            and len(value.lstrip("0")) > len(str(self.MAX_DRONES))
-        ):
-            raise too_large
 
         if not self._is_positive_int(value):
+            shown = value if len(value) <= 30 else value[:30] + "..."
             raise ParsingError(
                 line_number,
-                f"Invalid nb_drones value: '{value}'"
+                f"Invalid nb_drones value: '{shown}'"
             )
-
-        if int(value) > self.MAX_DRONES:
-            raise too_large
 
         self._graph.nb_drones = int(value)
         self._nb_drones_set = True
@@ -174,8 +159,7 @@ class MapParser:
             role: The role of the zone.
 
         Raises:
-            ParsingError: If the zone definition is invalid, or if its
-                coordinates are already used by another zone.
+            ParsingError: If the zone definition is invalid.
         """
         metadata = self._extract_metadata(
             line, line_number, self.ZONE_KEYS)
@@ -209,13 +193,6 @@ class MapParser:
         if role == ZoneRole.END and self._graph.end is not None:
             raise ParsingError(line_number, "Multiple end_hub zones defined")
 
-        if coordinates in self._coordinates:
-            raise ParsingError(
-                line_number,
-                f"Zone '{name}' has the same coordinates {coordinates} "
-                f"as zone '{self._coordinates[coordinates]}'"
-            )
-
         zone = Zone(
             name=name,
             x=coordinates[0],
@@ -230,8 +207,6 @@ class MapParser:
             self._graph.add_zone(zone)
         except ValueError as e:
             raise ParsingError(line_number, str(e)) from e
-
-        self._coordinates[coordinates] = name
 
         if role == ZoneRole.START:
             self._graph.start = zone
@@ -353,12 +328,16 @@ class MapParser:
             role: The role of the zone.
 
         Returns:
-            The maximum number of drones as an integer (always 1 for
-            the start and end zones).
+            The maximum number of drones as an integer. The value is
+            ignored (and not validated) for the start and end zones,
+            which have no capacity limit.
 
         Raises:
             ParsingError: If the max_drones value is invalid.
         """
+        if role in (ZoneRole.START, ZoneRole.END):
+            return 1
+
         value = metadata.get("max_drones", "1")
 
         if not self._is_positive_int(value):
@@ -366,9 +345,6 @@ class MapParser:
                 line_number,
                 f"Invalid max_drones value: '{value}'"
             )
-
-        if role in (ZoneRole.START, ZoneRole.END):
-            return 1
 
         return int(value)
 
