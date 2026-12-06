@@ -4,7 +4,6 @@ import os
 import sys
 import argparse
 from pathlib import Path
-from typing import Any
 
 from map_parser import ParsingError, MapParser
 from graph import Graph
@@ -30,8 +29,12 @@ class Application:
         self._map_path: str = args.map_path
         self.visualize_enabled: bool = args.visualize
 
-    def run(self) -> Any:
-        """Run the map parsing, scheduling and simulation."""
+    def run(self) -> int:
+        """Run the map parsing, scheduling and simulation.
+
+        Returns:
+            The application exit code.
+        """
         try:
             graph = MapParser().parse(self._map_path)
         except FileNotFoundError:
@@ -56,7 +59,7 @@ class Application:
 
         return 0
 
-    def _run_visualizer(self, graph: Graph, simulation: Simulation) -> Any:
+    def _run_visualizer(self, graph: Graph, simulation: Simulation) -> int:
         """Run the simulation visualizer.
 
         Args:

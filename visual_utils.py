@@ -108,7 +108,7 @@ class ZonePalette:
             True if the zone must be redrawn on every frame.
         """
         return (
-            bool(zone.color)
+            zone.color is not None
             and zone.color.lower() == self.RAINBOW
             and zone.zone_type != ZoneType.BLOCKED
         )
