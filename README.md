@@ -2,13 +2,13 @@
 
 ---
 
-# Fly-ing
+# Fly-in
 
 ---
 
 ## Description
 
-**Fly-ing** is a project designed to route a fleet of drones from a starting zone to a destination zone through a network of connected zones, while **minimizing the total number of simulation turns**.
+**Fly-in** is a project designed to route a fleet of drones from a starting zone to a destination zone through a network of connected zones, while **minimizing the total number of simulation turns**.
 
 The program follows four main stages:
 
@@ -39,7 +39,7 @@ The program follows four main stages:
 
 Before running the project, make sure the following tools are installed:
 
-- **Python 3.11 or later**
+- **Python 3.10 or later**
 - **uv** – Python package and project manager
 
 ### Installation
@@ -352,25 +352,24 @@ It also serves as a debugging tool, making it easier to identify problems relate
 If the visualizer cannot start, for example, in an environment without a graphical interface, the simulation results are still available in text format.
 
 
-## Ressources
+## Resources
 
-### Documentation et références
+### Documentation and references
 
-- [Python Documentation](https://docs.python.org/3/) — Documentation officielle de Python, notamment les fonctions intégrées et les modules standards.
-- [W3Schools - Python](https://www.w3schools.com/python/) — Tutoriels et exemples pratiques sur les bases de Python.
-- [GeeksforGeeks](https://www.geeksforgeeks.org/) — Explications et exemples sur les algorithmes, les graphes et les structures de données.
-- [Dijkstra's Algorithm - NetworkX](https://networkx.org/documentation/stable/reference/algorithms/shortest_paths/dijkstra.html) — Référence pour comprendre l'algorithme de Dijkstra et la recherche de plus courts chemins.
-- [Time-Dependent Shortest Paths](https://algorithm.tamnd.com/time-dependent-shortest-paths/) — Ressource sur les chemins dépendant du temps et les graphes espace-temps.
-- [Python `heapq`](https://docs.python.org/3/library/heapq.html) — Documentation du module utilisé pour gérer la file de priorité.
-- [Pygame Documentation](https://www.pygame.org/docs/) — Documentation officielle pour le rendu graphique, les animations et la gestion des événements.
+- [Python Documentation](https://docs.python.org/3/) — Official Python documentation, including built-in functions and the standard library.
+- [Python `heapq`](https://docs.python.org/3/library/heapq.html) — Priority queue module used by the pathfinder.
+- [GeeksforGeeks](https://www.geeksforgeeks.org/) — Explanations and examples on algorithms, graphs and data structures.
+- [Time-Dependent Shortest Paths](https://algorithm.tamnd.com/time-dependent-shortest-paths/) — Time-dependent shortest paths and space-time graphs.
+- [Pygame Documentation](https://www.pygame.org/docs/) — Official documentation for rendering, animation and event handling.
+- [mypy](https://mypy.readthedocs.io/) and [flake8](https://flake8.pycqa.org/) — Documentation of the type checker and linter used by the project.
 
-### Utilisation de l'intelligence artificielle
+### Use of artificial intelligence
 
-ChatGPT et Gemini ont été utilisés comme outils d'assistance pendant le développement pour :
+Claude was used as an assistance tool during development, for the following tasks:
 
-- Comprendre certains concepts de programmation, algorithmes et structures de données.
-- Analyser et déboguer des problèmes rencontrés pendant le développement.
-- Explorer des approches pour la planification des déplacements et la représentation graphique.
-- Améliorer les docstrings et la documentation du projet.
+- Understanding programming concepts, algorithms and data structures.
+- Analyzing and debugging issues encountered during development.
+- Exploring approaches for movement planning and for the graphical representation.
+- Improving docstrings and project documentation.
 
-Les suggestions générées ont été vérifiées, testées et adaptées avant leur intégration. La conception, l'implémentation et la validation finales restent sous la responsabilité du développeur.
+All generated suggestions were reviewed, tested and adapted before being integrated.
