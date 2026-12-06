@@ -77,7 +77,15 @@ def quantize(color: Color, step: int = 12) -> Color:
 
 
 class ZonePalette:
-    """Selects zone colors based on map data and defaults."""
+    """Selects zone colors based on map data and defaults.
+
+    The special color name ``rainbow`` gives an animated color: the hue
+    turns through the whole spectrum as time passes.
+    """
+
+    RAINBOW = "rainbow"
+    _HUE_SPEED = 60.0   # degrees per second (one full turn = 6 seconds)
+    _HUE_STEP = 5       # hue rounding, keeps the image caches small
 
     _BY_TYPE: dict[ZoneType, Color] = {
         ZoneType.NORMAL: (112, 168, 236),
@@ -88,15 +96,37 @@ class ZonePalette:
     _START: Color = (60, 222, 112)
     _END: Color = (238, 70, 70)
 
-    def color_of(self, zone: Zone) -> Color:
+    def is_animated(self, zone: Zone) -> bool:
+        """Tell whether a zone uses the animated rainbow color.
+
+        Blocked zones are never animated: they always stay gray.
+
+        Args:
+            zone: The zone to test.
+
+        Returns:
+            True if the zone must be redrawn on every frame.
+        """
+        return (
+            bool(zone.color)
+            and zone.color.lower() == self.RAINBOW
+            and zone.zone_type != ZoneType.BLOCKED
+        )
+
+    def color_of(self, zone: Zone, clock: float = 0.0) -> Color:
         """Return the display color of a zone.
 
         Args:
             zone: The zone to color.
+            clock: Seconds since the window opened, used only by the
+                animated rainbow color.
 
         Returns:
             An RGB color.
         """
+        if self.is_animated(zone):
+            return self._rainbow(clock)
+
         color = self._parse(zone.color)
 
         if color is None:
@@ -111,6 +141,21 @@ class ZonePalette:
             return mix(color, (96, 100, 110), 0.6)
 
         return color
+
+    def _rainbow(self, clock: float) -> Color:
+        """Return the rainbow color at a given time.
+
+        Args:
+            clock: Seconds since the window opened.
+
+        Returns:
+            An RGB color whose hue depends on the time.
+        """
+        step = self._HUE_STEP
+        hue = (clock * self._HUE_SPEED) // step * step
+        color = pygame.Color(0, 0, 0)
+        color.hsva = (hue % 360, 70, 100, 100)
+        return color.r, color.g, color.b
 
     @staticmethod
     def _parse(name: str | None) -> Color | None:

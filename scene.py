@@ -2,7 +2,9 @@
 
 The decor (background, connections, planets, names) never changes while
 the camera stays still, so it is drawn once into a cached layer. Only
-what depends on the current turn is drawn on every frame.
+what depends on the current turn is drawn on every frame. Zones with the
+animated ``rainbow`` color are the exception: they are left out of the
+cached decor and redrawn on every frame.
 """
 
 
@@ -157,6 +159,9 @@ class SceneRenderer:
         self._text = text
         self._palette = ZonePalette()
         self._zones = list(graph.zones.values())
+        self._animated = [
+            z for z in self._zones if self._palette.is_animated(z)
+        ]
         self._directions = replay.main_directions()
         self._centers: dict[Zone, pygame.Vector2] = {}
         self._links: dict[Connection, _LinkGeometry] = {}
@@ -211,7 +216,19 @@ class SceneRenderer:
             self._static = self._render_static(size)
 
         surface.blit(self._static, (0, 0))
+
+        # Rainbow zones change color over time: drawn on every frame.
+        for zone in self._animated:
+            self._draw_planet(surface, zone, frame.clock)
+
+            if zone in self._labelled:
+                self._draw_name(surface, zone)
+
         layer = self._clear_layer(size)
+
+        for zone in self._animated:
+            self._draw_rings(layer, zone, frame.clock)
+
         self._draw_active_links(layer, frame)
         surface.blit(layer, (0, 0))
         self._draw_link_labels(surface, frame)
@@ -358,6 +375,8 @@ class SceneRenderer:
     def _render_static(self, size: tuple[int, int]) -> pygame.Surface:
         """Draw everything that does not depend on the turn.
 
+        Rainbow zones are skipped here: they are drawn on every frame.
+
         Args:
             size: The window size in pixels.
 
@@ -374,17 +393,19 @@ class SceneRenderer:
         decor.blit(under, (0, 0))
 
         for zone in self._zones:
-            self._draw_planet(decor, zone)
+            if not self._palette.is_animated(zone):
+                self._draw_planet(decor, zone)
 
         rings = pygame.Surface(size, pygame.SRCALPHA)
 
         for zone in self._zones:
-            self._draw_rings(rings, zone)
+            if not self._palette.is_animated(zone):
+                self._draw_rings(rings, zone)
 
         decor.blit(rings, (0, 0))
 
         for zone in self._zones:
-            if zone in self._labelled:
+            if zone in self._labelled and not self._palette.is_animated(zone):
                 self._draw_name(decor, zone)
 
         return decor
@@ -428,16 +449,19 @@ class SceneRenderer:
         pygame.draw.line(layer, edge, corners[0], corners[1], 2)
         pygame.draw.line(layer, edge, corners[3], corners[2], 2)
 
-    def _draw_planet(self, surface: pygame.Surface, zone: Zone) -> None:
+    def _draw_planet(
+        self, surface: pygame.Surface, zone: Zone, clock: float = 0.0
+    ) -> None:
         """Draw the halo and the tinted sphere of a zone.
 
         Args:
             surface: The surface to draw on.
             zone: The zone to draw.
+            clock: Seconds since the window opened (rainbow color).
         """
         center = self._centers[zone]
         radius = self._zone_radius(zone)
-        color = self._palette.color_of(zone)
+        color = self._palette.color_of(zone, clock)
         blocked = zone.zone_type == ZoneType.BLOCKED
         halo = self._assets.glow(color, round(radius * 1.9),
                                  60 if blocked else 130)
@@ -447,16 +471,19 @@ class SceneRenderer:
         sphere = self._assets.tinted("planet", tone, round(radius * 1.76))
         surface.blit(sphere, sphere.get_rect(center=center))
 
-    def _draw_rings(self, layer: pygame.Surface, zone: Zone) -> None:
+    def _draw_rings(
+        self, layer: pygame.Surface, zone: Zone, clock: float = 0.0
+    ) -> None:
         """Draw the colored rings that give each zone its identity.
 
         Args:
             layer: A transparent layer.
             zone: The zone to draw.
+            clock: Seconds since the window opened (rainbow color).
         """
         center = self._centers[zone]
         radius = self._zone_radius(zone)
-        color = self._palette.color_of(zone)
+        color = self._palette.color_of(zone, clock)
         thick = max(2, round(radius / 22))
         pygame.draw.circle(layer, (*color, 255), center, radius, thick)
         pygame.draw.circle(
@@ -630,7 +657,8 @@ class SceneRenderer:
                 continue
 
             count = len(occupants.get(zone, []))
-            color = mix(self._palette.color_of(zone), WHITE, 0.45)
+            color = mix(
+                self._palette.color_of(zone, frame.clock), WHITE, 0.45)
             text = self._text.render(
                 self._status_text(zone, count), size, color, 1.4)
             center = self._centers[zone]
