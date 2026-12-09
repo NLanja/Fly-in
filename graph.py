@@ -6,7 +6,7 @@ the graph.
 """
 
 from enum import Enum
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 
 
 class ZoneRole(Enum):
@@ -45,7 +45,7 @@ class DroneStatus(Enum):
     Attributes:
         WAITING: The drone is waiting for instructions.
         MOVING: The drone is currently moving.
-        RESTRICTED: The drone has reached its destination.
+        ARRIVED: The drone has reached its destination.
     """
 
     WAITING = "waiting"
@@ -86,28 +86,13 @@ class Zone:
     def movement_cost(self) -> int:
         """Return the movement cost required to enter the zone.
 
-        returns:
+        Returns:
             2 if the zone is restricted, otherwise 1.
         """
         if self.zone_type == ZoneType.RESTRICTED:
             return 2
 
         return 1
-
-    def has_capacity(self, current_occupants: int) -> bool:
-        """Check whether the zone can accommodate another drone.
-
-        Args:
-            current_occupants: The current number of drones in the zone.
-
-        Returns:
-            True if the zone has available capacity or is a start/end zone,
-            False otherwise.
-        """
-        if self.role in (ZoneRole.START, ZoneRole.END):
-            return True
-
-        return current_occupants < self.max_drones
 
 
 @dataclass(eq=False)
@@ -124,18 +109,6 @@ class Connection:
     zone_a: Zone
     zone_b: Zone
     max_link_capacity: int = 1
-
-    def involves(self, zone: Zone) -> bool:
-        """Check whether a zone is part of this connection.
-
-        Args:
-            zone: The zone to check.
-
-        Returns:
-            True if the zone is one of the connection endpoints,
-            False otherwise.
-        """
-        return zone == self.zone_a or zone == self.zone_b
 
     def other_end(self, zone: Zone) -> Zone:
         """Return the opposite endpoint of this connection.
@@ -165,7 +138,6 @@ class Drone:
     Attributes:
         id: The unique identifier of the drone.
         position: The current zone occupied by the drone.
-        path: The sequence of zones the drone must visit.
         status: The current operational status of the drone.
         current_connection: The connection currently used by the drone,
             or None if it is not in transit.
@@ -175,7 +147,6 @@ class Drone:
 
     id: int
     position: Zone
-    path: list[Zone] = field(default_factory=list)
     status: DroneStatus = DroneStatus.WAITING
     current_connection: Connection | None = None
     turns_remaining: int = 0
@@ -206,7 +177,7 @@ class Drone:
             True if the drone has completed its transit, False otherwise.
 
         Raises:
-            ValuesError: If the drone is not currently in transit.
+            ValueError: If the drone is not currently in transit.
         """
         if not self.is_in_transit():
             raise ValueError(f"Drone {self.id} is not in transit.")
@@ -248,7 +219,7 @@ class Graph:
     Attributes:
         zones: A dictionary mapping zone names to their Zone objects.
         connections: The list of connections between zones.
-        start: The starting sone of the graph, or None if not defined.
+        start: The starting zone of the graph, or None if not defined.
         end: The destination zone of the graph, or None if not defined.
         nb_drones: The total number of drones in the graph.
     """
@@ -292,8 +263,8 @@ class Graph:
         """
         try:
             return self.zones[name]
-        except KeyError:
-            raise ValueError(f"Unknown zone: {name}")
+        except KeyError as e:
+            raise ValueError(f"Unknown zone: {name}") from e
 
     def add_connection(self, connection: Connection) -> None:
         """Add a connection between two zones.
@@ -348,14 +319,3 @@ class Graph:
 
         raise ValueError(f"No connection between {zone_a.name} "
                          f"and {zone_b.name}")
-
-    def neighbors(self, zone: Zone) -> list[Zone]:
-        """Return all zones directly connected to the given zone.
-
-        Args:
-            zone: The zone whose neighbors must be retrieved.
-
-        Returns:
-            A list of zones directly connected to the given zone.
-        """
-        return [c.other_end(zone) for c in self._adjacency[zone]]

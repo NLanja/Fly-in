@@ -105,17 +105,6 @@ class Simulation:
         """
         return self._occupancy[zone]
 
-    def free_drones(self) -> list[Drone]:
-        """Return the drones that can receive an order this turn.
-
-        Returns:
-            Drones that are neither in flight nor delivered, by id.
-        """
-        return [
-            d for d in self.drones
-            if not d.arrived and not d.is_in_transit()
-        ]
-
     def in_flight(self) -> list[Drone]:
         """Return the drones currently on a connection.
 
@@ -123,36 +112,6 @@ class Simulation:
             Drones in transit, by id.
         """
         return [d for d in self.drones if d.is_in_transit()]
-
-    def forced_landings(self) -> dict[Zone, int]:
-        """Count the drones that will land on each zone next turn.
-
-        A scheduler must keep enough room in these zones, because a
-        drone in flight cannot wait on the connection.
-
-        Returns:
-            A mapping of destination zones to incoming drone counts.
-        """
-        result: dict[Zone, int] = {}
-
-        for drone in self.in_flight():
-            if drone.turns_remaining <= 1:
-                zone = self._destination[drone.id]
-                result[zone] = result.get(zone, 0) + 1
-
-        return result
-
-    def validate(self, moves: Mapping[int, Zone]) -> None:
-        """Check a set of moves without applying them.
-
-        Args:
-            moves: Maps a drone id to the zone it must move to. Drones
-                that stay in place or are in flight must be omitted.
-
-        Raises:
-            MoveError: If a rule is broken.
-        """
-        self._check(self._resolve(moves))
 
     def step(self, moves: Mapping[int, Zone]) -> str:
         """Execute one simulation turn.
