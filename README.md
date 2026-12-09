@@ -174,10 +174,10 @@ Number of drones: 4
 Expected simulation output:
 
 ```text
-D1-waypoint1
-D1-waypoint2 D2-waypoint1
-D1-goal D2-waypoint2
-D2-goal
+D1-junction D2-junction
+D1-path_a D2-path_b D3-junction D4-junction
+D1-goal D2-goal D3-path_a D4-path_b
+D3-goal D4-goal
 ```
 
 The total number of turns is displayed on the standard error output (`stderr`):
@@ -195,14 +195,11 @@ When a drone travels towards a restricted zone, its movement is represented by b
 For example:
 
 ```text
-D3-start-slow_path1
+D1-fast_junction D3-start-slow_path1
+D1-fast_path D2-fast_junction D3-slow_path1
 ```
 
-This indicates that drone `D3` is travelling from `start` towards the restricted zone `slow_path1`. The drone completes its movement and appears in the destination zone on the following turn:
-
-```text
-D3-slow_path1
-```
+Here, `D3-start-slow_path1` indicates that drone `D3` is travelling from `start` towards the restricted zone `slow_path1`. The drone completes its movement and appears in the destination zone on the following turn (`D3-slow_path1` on the second line above).
 
 This representation makes it possible to distinguish drones travelling through restricted zones from those moving directly between regular zones.
 
