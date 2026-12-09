@@ -191,7 +191,7 @@ class Simulation:
             drone = self._by_id.get(drone_id)
 
             if drone is None:
-                raise MoveError(f"UNknown drone D{drone_id}")
+                raise MoveError(f"Unknown drone D{drone_id}")
 
             if drone.arrived:
                 raise MoveError(f"D{drone_id} is already delivered")

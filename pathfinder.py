@@ -83,7 +83,7 @@ class Reservations:
             zone: The zone to check.
             turn: The turn at the end of which the drone would be there.
 
-        returns:
+        Returns:
             True if there is room. Start and end have no limit.
         """
         if zone.role in (ZoneRole.START, ZoneRole.END):
