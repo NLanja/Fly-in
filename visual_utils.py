@@ -84,8 +84,8 @@ class ZonePalette:
     """
 
     RAINBOW = "rainbow"
-    _HUE_SPEED = 60.0   # degrees per second (one full turn = 6 seconds)
-    _HUE_STEP = 5       # hue rounding, keeps the image caches small
+    _HUE_SPEED = 60.0
+    _HUE_STEP = 5
 
     _BY_TYPE: dict[ZoneType, Color] = {
         ZoneType.NORMAL: (112, 168, 236),

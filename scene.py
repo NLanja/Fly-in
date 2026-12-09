@@ -217,7 +217,6 @@ class SceneRenderer:
 
         surface.blit(self._static, (0, 0))
 
-        # Rainbow zones change color over time: drawn on every frame.
         for zone in self._animated:
             self._draw_planet(surface, zone, frame.clock)
 

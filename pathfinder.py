@@ -121,11 +121,10 @@ class Reservations:
 
 
 class SpaceTimePathfinder:
-    """Search the fastest route of one drone in space and time.
+    """Find the fastest route for a drone through space and time.
 
-    No external graph library is used. Routes of several drones are
-    obtained by calling find_route repeatedly while committing each
-    plan in the same Reservations object.
+    Routes for multiple drones are planned by calling find_route
+    repeatedly and sharing the same Reservations object.
 
     Attributes:
         graph: The map to explore.

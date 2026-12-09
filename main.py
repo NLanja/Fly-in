@@ -30,11 +30,7 @@ class Application:
         self.visualize_enabled: bool = args.visualize
 
     def run(self) -> int:
-        """Run the map parsing, scheduling and simulation.
-
-        Returns:
-            The application exit code.
-        """
+        """Run the map parsing, scheduling and simulation."""
         try:
             graph = MapParser().parse(self._map_path)
         except FileNotFoundError:

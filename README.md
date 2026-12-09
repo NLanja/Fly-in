@@ -31,6 +31,7 @@ The program follows four main stages:
 - Each zone can accommodate a maximum of `max_drones` drones simultaneously (1 by default). The starting and destination zones have unlimited capacity.
 - Each connection can accommodate a maximum of `max_link_capacity` drones simultaneously (1 by default). A drone travelling towards a `restricted` zone occupies the connection for the entire duration of its movement.
 - When a drone leaves a zone, its released capacity becomes immediately available to another drone within the same simulation turn.
+- The maximum number of drones per simulation is `1 000`.
 
 
 ## Instructions
@@ -146,7 +147,7 @@ Error: Line N: <cause>
 
 The following rules must be respected:
 
-- **Drone count:** `nb_drones` must be the first declaration, excluding comments and empty lines. Its value must be a positive integer.
+- **Drone count:** `nb_drones` must be the first declaration, excluding comments and empty lines. Its value must be a positive integer and cannot exceed `1 000`.
 - **Start and end zones:** Exactly one `start_hub` and one `end_hub` must be defined.
 - **Zone names:** Names must be unique and cannot contain spaces or hyphens.
 - **Coordinates:** Coordinates must be integers.
@@ -173,10 +174,10 @@ Number of drones: 4
 Expected simulation output:
 
 ```text
-D1-junction D2-junction
-D1-path_a D2-path_b D3-junction D4-junction
-D1-goal D2-goal D3-path_a D4-path_b
-D3-goal D4-goal
+D1-waypoint1
+D1-waypoint2 D2-waypoint1
+D1-goal D2-waypoint2
+D2-goal
 ```
 
 The total number of turns is displayed on the standard error output (`stderr`):
@@ -358,10 +359,9 @@ If the visualizer cannot start, for example, in an environment without a graphic
 
 - [Python Documentation](https://docs.python.org/3/) — Official Python documentation, including built-in functions and the standard library.
 - [Python `heapq`](https://docs.python.org/3/library/heapq.html) — Priority queue module used by the pathfinder.
-- [GeeksforGeeks](https://www.geeksforgeeks.org/) — Explanations and examples on algorithms, graphs and data structures.
+- [GeeksforGeeks](https://www.geeksforgeeks.org/python/python-programming-language-tutorial/) — Explanations and examples on algorithms, graphs and data structures.
 - [Time-Dependent Shortest Paths](https://algorithm.tamnd.com/time-dependent-shortest-paths/) — Time-dependent shortest paths and space-time graphs.
 - [Pygame Documentation](https://www.pygame.org/docs/) — Official documentation for rendering, animation and event handling.
-- [mypy](https://mypy.readthedocs.io/) and [flake8](https://flake8.pycqa.org/) — Documentation of the type checker and linter used by the project.
 
 ### Use of artificial intelligence
 

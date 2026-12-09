@@ -42,10 +42,12 @@ class MapParser:
     Attributes:
         ZONE_KEYS: The allowed attributes for zone definitions.
         CONNECTION_KEYS: The allowed attributes for connection definitions.
+        MAX_DRONES: Safety limit on nb_drones.
     """
 
     ZONE_KEYS = frozenset({"zone", "color", "max_drones"})
     CONNECTION_KEYS = frozenset({"max_link_capacity"})
+    MAX_DRONES = 1_000
 
     def __init__(self) -> None:
         """Initialize the map parser with an empty state."""
@@ -134,6 +136,16 @@ class MapParser:
 
         _, _, value = line.partition(":")
         value = value.strip()
+        too_large = ParsingError(
+            line_number,
+            f"nb_drones is too large (maximum is {self.MAX_DRONES})"
+        )
+
+        if (
+            value.isascii() and value.isdigit()
+            and len(value.lstrip("0")) > len(str(self.MAX_DRONES))
+        ):
+            raise too_large
 
         if not self._is_positive_int(value):
             shown = value if len(value) <= 30 else value[:30] + "..."
@@ -141,6 +153,9 @@ class MapParser:
                 line_number,
                 f"Invalid nb_drones value: '{shown}'"
             )
+
+        if int(value) > self.MAX_DRONES:
+            raise too_large
 
         self._graph.nb_drones = int(value)
         self._nb_drones_set = True
