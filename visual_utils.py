@@ -23,57 +23,61 @@ class VisualError(Exception):
     """Raised when the graphical interface cannot start."""
 
 
-def mix(first: Color, second: Color, ratio: float) -> Color:
-    """Blend two colors.
+class ColorTools:
+    """Pure helpers to blend, scale and round RGB colors."""
 
-    Args:
-        first: The color obtained when ratio is 0.
-        second: The color obtained when ratio is 1.
-        ratio: The blend factor, between 0 and 1.
+    @staticmethod
+    def mix(first: Color, second: Color, ratio: float) -> Color:
+        """Blend two colors.
 
-    Returns:
-        The blended color.
-    """
-    ratio = max(0.0, min(1.0, ratio))
-    return (
-        round(first[0] + (second[0] - first[0]) * ratio),
-        round(first[1] + (second[1] - first[1]) * ratio),
-        round(first[2] + (second[2] - first[2]) * ratio),
-    )
+        Args:
+            first: The color obtained when ratio is 0.
+            second: The color obtained when ratio is 1.
+            ratio: The blend factor, between 0 and 1.
 
+        Returns:
+            The blended color.
+        """
+        ratio = max(0.0, min(1.0, ratio))
+        return (
+            round(first[0] + (second[0] - first[0]) * ratio),
+            round(first[1] + (second[1] - first[1]) * ratio),
+            round(first[2] + (second[2] - first[2]) * ratio),
+        )
 
-def scale_color(color: Color, factor: float) -> Color:
-    """Brighten or darken a color.
+    @staticmethod
+    def scale_color(color: Color, factor: float) -> Color:
+        """Brighten or darken a color.
 
-    Args:
-        color: The color to change.
-        factor: Values under 1 darken it, values over 1 brighten it.
+        Args:
+            color: The color to change.
+            factor: Values under 1 darken it, values over 1 brighten it.
 
-    Returns:
-        The new color, clamped to the valid range.
-    """
-    return (
-        max(0, min(255, round(color[0] * factor))),
-        max(0, min(255, round(color[1] * factor))),
-        max(0, min(255, round(color[2] * factor))),
-    )
+        Returns:
+            The new color, clamped to the valid range.
+        """
+        return (
+            max(0, min(255, round(color[0] * factor))),
+            max(0, min(255, round(color[1] * factor))),
+            max(0, min(255, round(color[2] * factor))),
+        )
 
+    @staticmethod
+    def quantize(color: Color, step: int = 12) -> Color:
+        """Round a color so similar colors share one cache entry.
 
-def quantize(color: Color, step: int = 12) -> Color:
-    """Round a color so similar colors share one cache entry.
+        Args:
+            color: The color to round.
+            step: The size of the rounding step.
 
-    Args:
-        color: The color to round.
-        step: The size of the rounding step.
-
-    Returns:
-        The rounded color.
-    """
-    return (
-        min(255, round(color[0] / step) * step),
-        min(255, round(color[1] / step) * step),
-        min(255, round(color[2] / step) * step),
-    )
+        Returns:
+            The rounded color.
+        """
+        return (
+            min(255, round(color[0] / step) * step),
+            min(255, round(color[1] / step) * step),
+            min(255, round(color[2] / step) * step),
+        )
 
 
 class ZonePalette:
@@ -138,7 +142,7 @@ class ZonePalette:
                 color = self._BY_TYPE[zone.zone_type]
 
         if zone.zone_type == ZoneType.BLOCKED:
-            return mix(color, (96, 100, 110), 0.6)
+            return ColorTools.mix(color, (96, 100, 110), 0.6)
 
         return color
 

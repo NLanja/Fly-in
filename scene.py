@@ -14,8 +14,8 @@ import pygame
 
 from graph import Connection, Graph, Zone, ZoneRole, ZoneType
 from visual_utils import (
-    TEXT_BRIGHT, TEXT_DIM, WHITE, AssetLibrary, Color, TextRenderer,
-    Viewport, ZonePalette, mix, quantize, scale_color,
+    TEXT_BRIGHT, TEXT_DIM, WHITE, AssetLibrary, Color, ColorTools,
+    TextRenderer, Viewport, ZonePalette,
 )
 from replay import Replay
 
@@ -465,8 +465,9 @@ class SceneRenderer:
         halo = self._assets.glow(color, round(radius * 1.9),
                                  60 if blocked else 130)
         surface.blit(halo, halo.get_rect(center=center))
-        tone = scale_color(mix(color, (150, 150, 162), 0.3),
-                           0.4 if blocked else 0.62)
+        tone = ColorTools.scale_color(
+            ColorTools.mix(color, (150, 150, 162), 0.3),
+            0.4 if blocked else 0.62)
         sphere = self._assets.tinted("planet", tone, round(radius * 1.76))
         surface.blit(sphere, sphere.get_rect(center=center))
 
@@ -656,7 +657,7 @@ class SceneRenderer:
                 continue
 
             count = len(occupants.get(zone, []))
-            color = mix(
+            color = ColorTools.mix(
                 self._palette.color_of(zone, frame.clock), WHITE, 0.45)
             text = self._text.render(
                 self._status_text(zone, count), size, color, 1.4)
@@ -732,8 +733,8 @@ class SceneRenderer:
             poses[drone_id] = _Pose(
                 (self._centers[source] + self._centers[target]) / 2,
                 self._radius * 0.5, True,
-                mix(self._palette.color_of(source),
-                    self._palette.color_of(target), 0.5))
+                ColorTools.mix(self._palette.color_of(source),
+                               self._palette.color_of(target), 0.5))
 
         self._poses[turn] = poses
         return poses
@@ -749,7 +750,7 @@ class SceneRenderer:
             ease = frame.progress
             pos = a.pos.lerp(b.pos, ease)
             size = a.size + (b.size - a.size) * ease
-            color = mix(a.color, b.color, (ease - 0.35) / 0.3)
+            color = ColorTools.mix(a.color, b.color, (ease - 0.35) / 0.3)
             old = self._replay.state(frame.base, drone_id)
             new = self._replay.state(frame.next, drone_id)
             flying = (frame.animating and old != new) or (
@@ -772,9 +773,10 @@ class SceneRenderer:
         self, surface: pygame.Surface, drone_id: int,
         pos: pygame.Vector2, size: float, color: Color, moving: bool,
     ) -> None:
-        tint = quantize(mix(color, WHITE, 0.2 if moving else 0.4))
+        tint = ColorTools.quantize(
+            ColorTools.mix(color, WHITE, 0.2 if moving else 0.4))
         halo = self._assets.glow(
-            quantize(color), round(size * (1.1 if moving else 0.8)),
+            ColorTools.quantize(color), round(size * (1.1 if moving else 0.8)),
             150 if moving else 90)
         surface.blit(halo, halo.get_rect(center=pos))
 
