@@ -26,6 +26,8 @@ class Scheduler:
         attempts: The maximum number of randomized plans to try.
         time_limit: The maximum search time in seconds.
         seed: The seed of the random generator.
+        patience: The number of consecutive attempts without improvement
+            after which the search stops.
     """
 
     def __init__(
@@ -34,6 +36,7 @@ class Scheduler:
         attempts: int = 200,
         time_limit: float = 5.0,
         seed: int = 42,
+        patience: int = 50,
     ) -> None:
         """Prepare the scheduler.
 
@@ -42,6 +45,8 @@ class Scheduler:
             attempts: The maximum number of randomized plans to try.
             time_limit: The maximum search time in seconds.
             seed: The seed of the random generator.
+            patience: The number of consecutive attempts without
+                improvement after which the search stops.
 
         Raises:
             SchedulingError: If the map has no start or end zone.
@@ -54,11 +59,17 @@ class Scheduler:
         self.attempts = attempts
         self.time_limit = time_limit
         self.seed = seed
+        self.patience = patience
         self._start: Zone = graph.start
         self._end: Zone = graph.end
 
     def solve(self) -> Simulation:
         """Compute the schedule and play it.
+
+        The search stops as soon as one of these is true: the lower
+        bound is reached (the plan is optimal), too many attempts in a
+        row brought no improvement, the attempts are exhausted or the
+        time limit is over.
 
         Returns:
             The finished Simulation, whose history is the output.
@@ -85,10 +96,18 @@ class Scheduler:
             raise SchedulingError("No valid schedule was found")
 
         best_turns = self._makespan(best)
+        lower_bound = self._lower_bound(shortest)
         rng = random.Random(self.seed)
         deadline = time.monotonic() + self.time_limit
+        stale = 0
 
         for _ in range(self.attempts):
+            if best_turns <= lower_bound:
+                break
+
+            if stale >= self.patience:
+                break
+
             if time.monotonic() > deadline:
                 break
 
@@ -101,8 +120,46 @@ class Scheduler:
 
             if plans is not None:
                 best, best_turns = plans, self._makespan(plans)
+                stale = 0
+            else:
+                stale += 1
 
         return self._replay(best, best_turns)
+
+    def _lower_bound(self, shortest: int) -> int:
+        """Return the minimum number of turns any schedule needs.
+
+        A single drone needs `shortest` turns. At most `rate` drones can
+        leave the start per turn (limited by the capacity of the links
+        and of the zones next to the start), so the last drone leaves at
+        turn ceil(nb_drones / rate) at the earliest.
+
+        Args:
+            shortest: The turns needed by one drone alone.
+
+        Returns:
+            A lower bound of the makespan.
+        """
+        rate = 0
+
+        for connection in self.graph.connections_of(self._start):
+            target = connection.other_end(self._start)
+
+            if not target.is_passable():
+                continue
+
+            room = connection.max_link_capacity
+
+            if target is not self._end:
+                room = min(room, target.max_drones)
+
+            rate += room
+
+        if rate <= 0:
+            return shortest
+
+        waves = -(-self.graph.nb_drones // rate)
+        return shortest + waves - 1
 
     def _plan_all(
         self,
