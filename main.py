@@ -14,7 +14,7 @@ from simulation import Simulation
 class Application:
     """Manages the application execution."""
 
-    DEFAULT_MAP = "01_linear_path.txt"
+    DEFAULT_MAP = "maps/easy/01_linear_path.txt"
 
     def __init__(self, argv: list[str]) -> None:
         """Initialize the application arguments.
