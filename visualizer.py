@@ -368,7 +368,7 @@ class Visualizer:
         self._graph = graph
         self._replay = replay
         self._title = title
-        self._assets_dir = assets_dir or Path(__file__).parent
+        self._assets_dir = assets_dir or Path(__file__).parent / "assets"
         self.playback = Playback(replay.total_turns)
         self._screen: pygame.Surface | None = None
         self._scene: SceneRenderer | None = None
